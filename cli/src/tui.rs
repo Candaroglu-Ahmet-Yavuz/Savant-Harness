@@ -6,11 +6,23 @@ use std::os::fd::AsRawFd;
 
 use crate::{
     agent, agent_info, api, complete_input, crew, effort_label, format_cost, load_pricing, log_usage,
-    profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, team, Pricing,
+    profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, models, Pricing,
     Profile, SessionTotals, EXIT_OK,
 };
 
 // ---------------------------------------------------------------- terminal guard & sizing
+
+/// Lines moved by one notch of the mouse wheel.
+const WHEEL_LINES: usize = 3;
+
+/// `Some(true)` for wheel up, `Some(false)` for wheel down, from the bytes that
+/// follow `ESC [` in an SGR mouse report such as `<64;10;5M`.
+fn wheel(seq: &[u8]) -> Option<bool> {
+    let report = std::str::from_utf8(seq).ok()?.strip_prefix('<')?.strip_suffix('M')?;
+    let button: u32 = report.split(';').next()?.parse().ok()?;
+    // Bit 64 marks the wheel; 66/67 are sideways; 4, 8 and 16 are modifiers.
+    (button & 64 != 0 && button & 2 == 0).then_some(button & 1 == 0)
+}
 
 struct TuiGuard {
     fd: libc::c_int,
@@ -33,7 +45,7 @@ impl TuiGuard {
             return Err(std::io::Error::last_os_error());
         }
         let mut out = std::io::stdout().lock();
-        let _ = write!(out, "\x1b[?1049h\x1b[2J\x1b[H");
+        let _ = write!(out, "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h");
         let _ = out.flush();
         Ok(Self { fd, orig })
     }
@@ -45,7 +57,7 @@ impl Drop for TuiGuard {
             libc::tcsetattr(self.fd, libc::TCSAFLUSH, &self.orig);
         }
         let mut out = std::io::stdout().lock();
-        let _ = write!(out, "\x1b[?25h\x1b[0m\x1b[?1049l");
+        let _ = write!(out, "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[0m\x1b[?1049l");
         let _ = out.flush();
     }
 }
@@ -125,23 +137,18 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 22] = [
+pub const TUI_COMMANDS: [CmdSpec; 17] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
-    CmdSpec { name: "/models", desc: "List 12 Work AI models & open Team/Model picker" },
+    CmdSpec { name: "/models", desc: "List 12 Work AI models & open the model picker" },
     CmdSpec { name: "/models-live", desc: "Query GET /v1/models for live account models" },
-    CmdSpec { name: "/orchestrator", desc: "List 6.4 orchestrators & teams" },
-    CmdSpec { name: "/subagents", desc: "List 6.3 / 6.2 / 6.1 sub-agents" },
-    CmdSpec { name: "/sub", desc: "Set sub-agent slot: /sub 1|2|3 <model|off>" },
-    CmdSpec { name: "/sub-effort", desc: "Set sub-agent effort: /sub-effort 1|2|3 low|high|max" },
-    CmdSpec { name: "/team", desc: "Toggle 6.4 team orchestration: on | off | reset" },
     CmdSpec { name: "/crew", desc: "List live herdr terminals via `hc ls`" },
     CmdSpec { name: "/peek", desc: "Read last 40 lines of a terminal: /peek <t>" },
     CmdSpec { name: "/do", desc: "SubQ works in this folder (asks [y/N] before writes/commands): /do <task>" },
     CmdSpec { name: "/ask", desc: "Send to a terminal (with [y/N] confirm): /ask <t> <msg>" },
-    CmdSpec { name: "/howto", desc: "Guides: /howto agents | /howto terminals" },
-    CmdSpec { name: "/use", desc: "Open Team & Model picker (or /use <model>)" },
+    CmdSpec { name: "/howto", desc: "Guide: /howto terminals" },
+    CmdSpec { name: "/use", desc: "Open the model picker (or /use <model>)" },
     CmdSpec { name: "/effort", desc: "Set effort: low | high | max" },
     CmdSpec { name: "/info", desc: "Inspect active or named model" },
     CmdSpec { name: "/usage", desc: "Show session token, duration, and cost totals" },
@@ -240,8 +247,6 @@ struct TuiApp {
     eff_api: &'static str,
     no_color: bool,
     connected: bool,
-    team_enabled: bool,
-    sub_team: team::SubTeam,
 
     lines: Vec<StyledLine>,
     chat_history: Vec<api::ChatMessage>,
@@ -258,7 +263,7 @@ struct TuiApp {
     // Overlays & modes
     cmd_menu_idx: usize,
     cmd_menu_dismissed: bool,
-    team_picker: Option<team::TeamDraft>,
+    picker: Option<models::ModelPicker>,
     secret_input_mode: bool,
     pending_ask: Option<(String, String)>,
     agent: Option<agent::AgentSession>,
@@ -269,7 +274,6 @@ impl TuiApp {
     fn new() -> Self {
         let work = profiles("work");
         let active = work[0].clone(); // SUB-Q6.4-Robust
-        let sub_team = team::SubTeam::master(&active.id);
         let no_color = std::env::var_os("NO_COLOR").is_some();
         let connected = crate::engine_live();
         let pricing = load_pricing();
@@ -281,8 +285,6 @@ impl TuiApp {
             eff_api: "max",
             no_color,
             connected,
-            team_enabled: true,
-            sub_team,
             lines: Vec::new(),
             chat_history: Vec::new(),
             scroll_offset: 0,
@@ -295,7 +297,7 @@ impl TuiApp {
             saved_draft: Vec::new(),
             cmd_menu_idx: 0,
             cmd_menu_dismissed: false,
-            team_picker: None,
+            picker: None,
             secret_input_mode: false,
             pending_ask: None,
             agent: None,
@@ -305,15 +307,8 @@ impl TuiApp {
         app
     }
 
-    fn open_team_picker(&mut self) {
-        self.team_picker = Some(team::TeamDraft::new(
-            &self.work,
-            &self.active.id,
-            self.team_enabled,
-            self.eff_label,
-            self.eff_api,
-            &self.sub_team,
-        ));
+    fn open_picker(&mut self) {
+        self.picker = Some(models::ModelPicker::new(&self.work, &self.active.id, self.eff_label, self.eff_api));
     }
 
     fn push(&mut self, style: LineStyle, text: impl Into<String>) {
@@ -354,7 +349,7 @@ impl TuiApp {
         }
         self.push(
             LineStyle::Dim,
-            "Use /use to switch among the 12 models, /orchestrator for 6.4 teams, PgUp/PgDn to scroll.",
+            "Use /use to switch among the 12 models. Scroll with the mouse wheel or PgUp/PgDn; Shift+drag selects text.",
         );
         self.push_blank();
     }
@@ -389,11 +384,7 @@ impl TuiApp {
         let mut rows = Vec::with_capacity(self.work.len());
         for (i, p) in self.work.iter().enumerate() {
             let mark = if p.id == self.active.id { "●" } else { " " };
-            let tag = if p.discipline == "6.4" {
-                "orchestrator"
-            } else {
-                "sub-agent"
-            };
+            let tag = models::trait_line(p);
             rows.push(format!(
                 "{mark} {:>2}. {:<17} {:<3} · {}",
                 i + 1,
@@ -409,47 +400,8 @@ impl TuiApp {
         );
     }
 
-    fn cmd_orchestrator_card(&mut self) {
-        let mut rows = Vec::new();
-        for (i, p) in self.work.iter().filter(|p| p.discipline == "6.4").enumerate() {
-            let mark = if p.id == self.active.id { "●" } else { " " };
-            let info = agent_info(p);
-            rows.push(format!("{mark} {}. {:<16} · {}", i + 1, p.id, info.expertise));
-            rows.push(format!("     team: {}", info.team.join(", ")));
-        }
-        self.push_table_card(
-            "Orchestrators (6.4 only)",
-            &rows,
-            Some("Only 6.4 models can orchestrate. 6.3 / 6.2 / 6.1 are locked."),
-        );
-    }
-
-    fn cmd_subagents_card(&mut self) {
-        let mut rows = Vec::new();
-        for o in self.work.iter().filter(|p| p.discipline == "6.4") {
-            let o_info = agent_info(o);
-            rows.push(format!("{} · {}", o.id, o_info.expertise));
-            for id in o_info.team {
-                if let Some(p) = self.work.iter().find(|x| x.id == *id) {
-                    let info = agent_info(p);
-                    rows.push(format!("  └ {:<16} {:<3} · {}", p.id, p.context, info.expertise));
-                }
-            }
-        }
-        self.push_table_card(
-            "Subagents (grouped by 6.4 orchestrator)",
-            &rows,
-            Some("Sub-agents run only when invoked by a 6.4 orchestrator."),
-        );
-    }
-
     fn cmd_info_card(&mut self, p: &Profile) {
         let info = agent_info(p);
-        let orch = if p.discipline == "6.4" {
-            format!("yes — team: {}", info.team.join(", "))
-        } else {
-            "no — Only 6.4 models can orchestrate".to_string()
-        };
         let rows = vec![
             format!("Tier / group : {} ({})", p.discipline, p.group),
             format!("Context      : {} (working budget; real window 4M)", p.context),
@@ -460,7 +412,6 @@ impl TuiApp {
             ),
             format!("Thinking     : {}", info.thinking),
             format!("Expertise    : {}", info.expertise),
-            format!("Orchestrator : {orch}"),
             format!("Engine       : {}", crate::engine_status_text()),
         ];
         self.push_table_card(&p.id, &rows, None);
@@ -474,7 +425,7 @@ impl TuiApp {
         self.push_table_card(
             "Commands & Keys",
             &rows,
-            Some("Keys: ←/→ Home/End Backspace/Del · ↑/↓ history · PgUp/PgDn scroll · Tab complete · Ctrl+L clear"),
+            Some("Keys: ←/→ Home/End Backspace/Del · ↑/↓ history · wheel/PgUp/PgDn scroll · Shift+drag select · Tab complete · Ctrl+L clear"),
         );
     }
 
@@ -655,15 +606,6 @@ impl TuiApp {
         self.scroll_offset = 0;
     }
 
-    fn cmd_howto_agents_card(&mut self) {
-        let rows = team::howto_agents_lines();
-        self.push_table_card(
-            "How Sub-Agents & 6.4 Orchestration Work",
-            &rows,
-            Some("Use /team on|off to toggle orchestration, /models to pick a 6.4 orchestrator."),
-        );
-    }
-
     fn cmd_howto_terminals_card(&mut self) {
         let rows = crew::howto_terminals_lines();
         self.push_table_card(
@@ -735,135 +677,46 @@ impl TuiApp {
         self.push(LineStyle::User, format!("› {text}"));
         let live = crate::engine_live();
         self.connected = live;
-        self.sub_team.retarget(&self.active.id);
-        let active_subs = self.sub_team.active();
+        self.scroll_offset = 0;
+        // Show the message and that work has started before waiting.
+        let at = self.lines.len();
+        self.push(LineStyle::Dim, "SubQ is working…");
+        let (cols, rows) = term_size();
+        self.render(cols, rows);
 
-        if self.active.discipline == "6.4" && self.team_enabled && !active_subs.is_empty() {
-            let active = self.active.clone();
-            let work = self.work.clone();
-            let eff_label = self.eff_label;
-            let eff_api = self.eff_api;
-            let history = self.chat_history.clone();
-            let prev_ctx = self.totals.context_tokens;
-            let pricing = self.pricing;
-
-            let mode_tag = if live { "live team" } else { "mock team" };
-            let summary = self.sub_team.status_summary(eff_label);
-            self.push(LineStyle::Dim, format!("{summary} ({mode_tag}):"));
-            let mut active_step_line: Option<usize> = None;
-            let run = team::run_orchestrated_team(
-                &active,
-                &work,
-                eff_label,
-                eff_api,
-                &active_subs,
-                &history,
-                text,
-                prev_ctx,
-                &pricing,
-                |ev| {
-                    match ev {
-                        team::StepEvent::Started { agent, phase } => {
-                            let idx = self.lines.len();
-                            self.push(LineStyle::Dim, format!("▸ {agent} … working ({phase})"));
-                            active_step_line = Some(idx);
-                        }
-                        team::StepEvent::Finished {
-                            agent,
-                            phase,
-                            duration_ms,
-                            total_tokens,
-                            is_mock,
-                        } => {
-                            let secs = (duration_ms as f64) / 1000.0;
-                            let tag = if is_mock { " · mock" } else { "" };
-                            let done = format!(
-                                "  ✓ {agent} ({phase}) · {secs:.2} s · {total_tokens} tok{tag}"
-                            );
-                            if let Some(idx) = active_step_line.take() {
-                                if let Some(slot) = self.lines.get_mut(idx) {
-                                    slot.text = done;
-                                    slot.style = LineStyle::Dim;
-                                }
-                            } else {
-                                self.push(LineStyle::Dim, done);
-                            }
-                        }
-                        team::StepEvent::Failed {
-                            agent,
-                            phase,
-                            duration_ms,
-                            error,
-                        } => {
-                            let secs = (duration_ms as f64) / 1000.0;
-                            let fail = format!("  ✗ {agent} ({phase}) · failed ({secs:.2} s): {error}");
-                            if let Some(idx) = active_step_line.take() {
-                                if let Some(slot) = self.lines.get_mut(idx) {
-                                    slot.text = fail;
-                                    slot.style = LineStyle::Bold;
-                                }
-                            } else {
-                                self.push(LineStyle::Bold, fail);
-                            }
-                        }
-                    }
-                    self.scroll_offset = 0;
-                    let (c, r) = term_size();
-                    self.render(c, r);
-                },
-            );
-            self.connected = run.is_live;
-            if run.is_live {
-                self.chat_history.push(api::ChatMessage {
-                    role: "user".into(),
-                    content: text.to_string(),
-                });
-                self.chat_history.push(api::ChatMessage {
-                    role: "assistant".into(),
-                    content: run.final_reply.clone(),
-                });
+        let active = self.active.clone();
+        let history = self.chat_history.clone();
+        let pricing = self.pricing;
+        let (label, effort, context) = (self.eff_label, self.eff_api, self.totals.context_tokens);
+        let mut written = false;
+        let mut drawn = std::time::Instant::now();
+        let mut show = |piece: &str| {
+            if !written {
+                written = true;
+                self.lines[at] = StyledLine { text: String::new(), style: LineStyle::Bold };
             }
-            self.totals.record(&run.aggregate_metrics);
-            log_usage("tui-team", &self.active.id, self.eff_label, &run.aggregate_metrics);
-            self.push(LineStyle::Bold, run.final_reply.clone());
-            self.push(LineStyle::Dim, run.summary_line());
-            self.push_blank();
-            self.scroll_offset = 0;
-            return;
-        }
-
-        if self.active.discipline == "6.4" && self.team_enabled && active_subs.is_empty() {
-            self.push(
-                LineStyle::Dim,
-                "All sub-agents are Off — single orchestrator call.",
-            );
-        } else if self.active.discipline == "6.4" && !self.team_enabled {
-            self.push(
-                LineStyle::Dim,
-                "Team orchestration is OFF (/team on to enable) — single call.",
-            );
-        } else if live {
-            self.push(
-                LineStyle::Dim,
-                "Note: Only 6.4 models can orchestrate — direct single call (no delegation).",
-            );
-        } else {
-            self.push(
-                LineStyle::Dim,
-                "Note: Only 6.4 models can orchestrate — direct mock reply (no delegation).",
-            );
-        }
-
-        match send_chat_or_mock(
+            self.lines[at].text.push_str(piece);
+            // A redraw per piece would flicker; twenty a second is enough.
+            if drawn.elapsed() >= std::time::Duration::from_millis(50) {
+                drawn = std::time::Instant::now();
+                let (cols, rows) = term_size();
+                self.render(cols, rows);
+            }
+        };
+        let result = send_chat_or_mock(
             "work",
-            &self.active,
-            self.eff_label,
-            self.eff_api,
-            &self.chat_history,
+            &active,
+            label,
+            effort,
+            &history,
             text,
-            self.totals.context_tokens,
-            &self.pricing,
-        ) {
+            context,
+            &pricing,
+            Some(&mut show),
+        );
+        // The finished reply replaces what was streamed (or the waiting note).
+        self.lines.truncate(at);
+        match result {
             Ok((reply, metrics, is_live)) => {
                 self.connected = is_live;
                 if is_live {
@@ -891,9 +744,7 @@ impl TuiApp {
 
     /// Returns true if the user requested exit.
     fn execute_line(&mut self, raw: &str) -> bool {
-        let quit = self.execute_line_inner(raw);
-        self.sub_team.retarget(&self.active.id);
-        quit
+        self.execute_line_inner(raw)
     }
 
     fn execute_line_inner(&mut self, raw: &str) -> bool {
@@ -957,11 +808,7 @@ impl TuiApp {
             self.cmd_help_card();
             return false;
         }
-        if text == "/howto" || text == "/howto agents" {
-            self.cmd_howto_agents_card();
-            return false;
-        }
-        if text == "/howto terminals" {
+        if text == "/howto" || text == "/howto terminals" {
             self.cmd_howto_terminals_card();
             return false;
         }
@@ -1020,164 +867,9 @@ impl TuiApp {
             }
             return false;
         }
-        if text == "/subagents" {
-            self.cmd_subagents_card();
-            return false;
-        }
-        if text == "/sub-effort" {
-            self.push(LineStyle::Dim, "Usage: /sub-effort <1|2|3> <low|high|max>");
-            self.push_blank();
-            return false;
-        }
-        if let Some(rest) = text.strip_prefix("/sub-effort ") {
-            if self.active.discipline != "6.4" {
-                self.push(
-                    LineStyle::Bold,
-                    "Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).",
-                );
-                self.push_blank();
-                return false;
-            }
-            let Some((slot_str, lvl)) = rest.trim().split_once(char::is_whitespace) else {
-                self.push(LineStyle::Dim, "Usage: /sub-effort <1|2|3> <low|high|max>");
-                self.push_blank();
-                return false;
-            };
-            let slot = slot_str.trim().parse::<usize>().unwrap_or(0);
-            match self.sub_team.set_effort(slot, lvl.trim()) {
-                Ok(msg) => {
-                    self.push(LineStyle::Bold, msg);
-                    self.push(
-                        LineStyle::Dim,
-                        format!("  {}", self.sub_team.status_summary(self.eff_label)),
-                    );
-                }
-                Err(e) => self.push(LineStyle::Bold, format!("error: {e}")),
-            }
-            self.push_blank();
-            return false;
-        }
-        if text == "/sub" {
-            if self.active.discipline != "6.4" {
-                self.push(
-                    LineStyle::Bold,
-                    "Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).",
-                );
-                self.push_blank();
-                return false;
-            }
-            let rows: Vec<String> = self
-                .sub_team
-                .slots
-                .iter()
-                .enumerate()
-                .map(|(i, s)| match &s.model {
-                    Some(m) => format!("{}. {:<17} {}", i + 1, m, s.eff_label),
-                    None => format!("{}. Off", i + 1),
-                })
-                .collect();
-            let title = format!("Sub-agents · {}", self.sub_team.orchestrator);
-            let footer = self.sub_team.status_summary(self.eff_label);
-            self.push_table_card(&title, &rows, Some(&footer));
-            return false;
-        }
-        if let Some(rest) = text.strip_prefix("/sub ") {
-            if self.active.discipline != "6.4" {
-                self.push(
-                    LineStyle::Bold,
-                    "Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).",
-                );
-                self.push_blank();
-                return false;
-            }
-            let Some((slot_str, val)) = rest.trim().split_once(char::is_whitespace) else {
-                self.push(LineStyle::Dim, "Usage: /sub <1|2|3> <model|off>");
-                self.push_blank();
-                return false;
-            };
-            let slot = slot_str.trim().parse::<usize>().unwrap_or(0);
-            match self.sub_team.set_model(slot, val.trim(), &self.work) {
-                Ok(msg) => {
-                    self.push(LineStyle::Bold, msg);
-                    self.push(
-                        LineStyle::Dim,
-                        format!("  {}", self.sub_team.status_summary(self.eff_label)),
-                    );
-                }
-                Err(e) => self.push(LineStyle::Bold, format!("error: {e}")),
-            }
-            self.push_blank();
-            return false;
-        }
-        if text == "/team" {
-            let state_str = if self.team_enabled { "on" } else { "off" };
-            let seq = team::orchestrator_sequence(&self.active.id);
-            self.push(
-                LineStyle::Bold,
-                format!("Team orchestration: {state_str} (active: {})", self.active.id),
-            );
-            if !seq.is_empty() {
-                self.push(LineStyle::Dim, format!("  Team order: {}", seq.join(" -> ")));
-                self.push(
-                    LineStyle::Dim,
-                    format!("  {}", self.sub_team.status_summary(self.eff_label)),
-                );
-            } else {
-                self.push(LineStyle::Dim, "  Note: Only 6.4 models can orchestrate.");
-                self.push(
-                    LineStyle::Dim,
-                    format!("  {}", team::single_summary(&self.active.id, self.eff_label)),
-                );
-            }
-            self.push_blank();
-            return false;
-        }
-        if let Some(arg) = text.strip_prefix("/team ") {
-            match arg.trim().to_ascii_lowercase().as_str() {
-                "on" => {
-                    self.team_enabled = true;
-                    self.push(LineStyle::Bold, "Team orchestration -> on");
-                }
-                "off" => {
-                    self.team_enabled = false;
-                    self.push(
-                        LineStyle::Bold,
-                        "Team orchestration -> off (single call mode)",
-                    );
-                }
-                "reset" => {
-                    if self.active.discipline != "6.4" {
-                        self.push(
-                            LineStyle::Bold,
-                            "Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).",
-                        );
-                    } else {
-                        self.sub_team.reset();
-                        self.push(
-                            LineStyle::Bold,
-                            format!(
-                                "Team reset to MASTER · {}",
-                                self.sub_team.status_summary(self.eff_label)
-                            ),
-                        );
-                    }
-                }
-                _ => {
-                    self.push(
-                        LineStyle::Dim,
-                        format!(
-                            "Unknown option '{}' (expected /team on | /team off | /team reset).",
-                            arg.trim()
-                        ),
-                    );
-                }
-            }
-            self.push_blank();
-            return false;
-        }
         if text == "/models" {
             self.cmd_models_card();
-            self.open_team_picker();
+            self.open_picker();
             return false;
         }
         if let Ok(n) = text.parse::<usize>() {
@@ -1189,53 +881,8 @@ impl TuiApp {
                 return false;
             }
         }
-        if text == "/orchestrator" || text == "/orchestrators" {
-            self.cmd_orchestrator_card();
-            return false;
-        }
-        if let Some(arg) = text
-            .strip_prefix("/orchestrator ")
-            .or_else(|| text.strip_prefix("/orchestrators "))
-        {
-            let orchs: Vec<Profile> = self
-                .work
-                .iter()
-                .filter(|p| p.discipline == "6.4")
-                .cloned()
-                .collect();
-            let chosen = arg
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .and_then(|n| if n >= 1 && n <= orchs.len() { Some(orchs[n - 1].clone()) } else { None })
-                .or_else(|| orchs.into_iter().find(|p| p.id.eq_ignore_ascii_case(arg.trim())));
-            match chosen {
-                Some(p) => {
-                    self.active = p;
-                    let info = agent_info(&self.active);
-                    self.push(
-                        LineStyle::Bold,
-                        format!("Active orchestrator -> {} ({})", self.active.id, info.expertise),
-                    );
-                    self.push(LineStyle::Dim, format!("  Default team: {}", info.team.join(", ")));
-                    self.push_blank();
-                }
-                None => {
-                    if resolve_work_model_arg(&self.work, arg).is_some() {
-                        self.push(LineStyle::Bold, "Only 6.4 models can orchestrate.");
-                    } else {
-                        self.push(
-                            LineStyle::Dim,
-                            format!("Unknown orchestrator '{}'. Use /orchestrator to list 6.4 models.", arg.trim()),
-                        );
-                    }
-                    self.push_blank();
-                }
-            }
-            return false;
-        }
         if text == "/use" {
-            self.open_team_picker();
+            self.open_picker();
             return false;
         }
         if let Some(arg) = text.strip_prefix("/use ") {
@@ -1326,12 +973,6 @@ impl TuiApp {
                 self.active.id, self.active.context, self.eff_label
             ),
         );
-        if self.active.discipline == "6.4" {
-            let team = agent_info(&self.active).team.join(", ");
-            self.push(LineStyle::Dim, format!("  Orchestrator team: {team}"));
-        } else {
-            self.push(LineStyle::Dim, "  Note: Only 6.4 models can orchestrate.");
-        }
         self.push_blank();
         self.scroll_offset = 0;
     }
@@ -1341,7 +982,7 @@ impl TuiApp {
     }
 
     fn current_cmd_matches(&self) -> Vec<CmdSpec> {
-        if self.team_picker.is_some()
+        if self.picker.is_some()
             || self.cmd_menu_dismissed
             || self.secret_input_mode
             || self.pending_ask.is_some()
@@ -1355,8 +996,8 @@ impl TuiApp {
 
     fn render(&mut self, cols: usize, rows: usize) {
         let cmd_matches = self.current_cmd_matches();
-        let desired_overlay = if self.team_picker.is_some() {
-            team::PICKER_ROWS.len() + 2
+        let desired_overlay = if self.picker.is_some() {
+            self.work.len() + 2
         } else if !cmd_matches.is_empty() {
             cmd_matches.len() + 2
         } else {
@@ -1396,16 +1037,10 @@ impl TuiApp {
         // Row 1: Top Header Bar
         let _ = write!(frame, "\x1b[1;1H\x1b[2K");
         let badge = format!("{rev} Q {rst}");
-        let team_tag = if self.active.discipline == "6.4" {
-            if self.team_enabled { " · team:on" } else { " · team:off" }
-        } else {
-            ""
-        };
         let header_meta = format!(
-            "  {}  ·  {}{}  ·  {}{}{}",
+            "  {}  ·  {}  ·  {}{}{}",
             self.active.id,
             self.eff_label,
-            team_tag,
             dim,
             if self.connected {
                 "Engine connected"
@@ -1463,8 +1098,8 @@ impl TuiApp {
             let inner_w = box_w.saturating_sub(2);
             let visible_items = lay.overlay_height - 2;
 
-            if let Some(ref draft) = self.team_picker {
-                let title = "Team & Model (Tab row · ↑/↓ choose · ←/→ effort · Enter apply · Esc cancel)";
+            if let Some(ref draft) = self.picker {
+                let title = "Model (↑/↓ choose · ←/→ effort · Enter apply · Esc cancel)";
                 let top_fill = inner_w.saturating_sub(title.chars().count() + 2);
                 let _ = write!(
                     frame,
@@ -1473,32 +1108,25 @@ impl TuiApp {
                     truncate_chars(title, inner_w.saturating_sub(2)),
                     "─".repeat(top_fill)
                 );
-                let idx = draft.row.min(team::PICKER_ROWS.len().saturating_sub(1));
-                let win_start = if idx >= visible_items {
-                    idx + 1 - visible_items
-                } else {
-                    0
-                };
+                let idx = draft.row.min(self.work.len().saturating_sub(1));
+                let win_start = if idx >= visible_items { idx + 1 - visible_items } else { 0 };
                 for i in 0..visible_items {
                     let r = lay.overlay_top + 1 + i;
                     let _ = write!(frame, "\x1b[{r};1H\x1b[2K");
                     let r_idx = win_start + i;
-                    if let Some(&row_label) = team::PICKER_ROWS.get(r_idx) {
+                    if let Some(p) = self.work.get(r_idx) {
                         let sel = r_idx == draft.row;
-                        let enabled = draft.row_enabled(r_idx);
-                        let (val, eff) = draft.row_text(r_idx);
+                        let effort = if sel { draft.eff_label } else { "" };
                         let line = format!(
-                            "{} {:<13} {:<22} {}",
+                            "{} {:<17} {}  {}",
                             if sel { ">" } else { " " },
-                            row_label,
-                            val,
-                            eff
+                            p.id,
+                            models::trait_line(p),
+                            effort
                         );
                         let padded = pad_right(&line, inner_w);
                         if sel {
                             let _ = write!(frame, " {dim}│{rst}{rev}{padded}{rst}{dim}│{rst}");
-                        } else if !enabled {
-                            let _ = write!(frame, " {dim}│{padded}│{rst}");
                         } else {
                             let _ = write!(frame, " {dim}│{rst}{padded}{dim}│{rst}");
                         }
@@ -1623,15 +1251,11 @@ impl TuiApp {
         } else {
             "not connected (mock)"
         };
-        let team_part = if self.active.discipline == "6.4" && self.team_enabled {
-            self.sub_team.status_summary(self.eff_label)
-        } else {
-            team::single_summary(&self.active.id, self.eff_label)
-        };
+        let model_part = models::single_summary(&self.active.id, self.eff_label);
         let left = format!(
             " {} · {} · {} · {} req · {}{} tok · {:.2} s · {}",
             conn_short,
-            team_part,
+            model_part,
             self.active.context,
             self.totals.requests,
             tok_prefix,
@@ -1655,7 +1279,7 @@ impl TuiApp {
         );
 
         // Place hardware cursor inside input box (unless team picker is open)
-        if self.team_picker.is_none() {
+        if self.picker.is_none() {
             let cur_col = (6 + cursor_col_offset).min(lay.cols.saturating_sub(2));
             let _ = write!(frame, "\x1b[{input_row};{cur_col}H\x1b[?25h");
         }
@@ -1693,87 +1317,57 @@ pub fn run_tui() -> u8 {
 
         let mut dirty = true;
 
-        // Keys while the Team & Model picker is open
-        if app.team_picker.is_some() {
+        // Keys while the model picker is open
+        if app.picker.is_some() {
+            let mut close = false;
             match b {
-                0x03 => {
-                    app.team_picker = None;
-                    app.push(LineStyle::Dim, "Team picker cancelled.");
-                    app.push_blank();
-                }
+                0x03 => close = true,
                 0x09 => {
-                    if let Some(ref mut draft) = app.team_picker {
-                        draft.next_row();
+                    if let Some(ref mut pick) = app.picker {
+                        pick.next_row();
                     }
                 }
                 b'\r' | b'\n' => {
-                    if let Some(mut draft) = app.team_picker.take() {
-                        if draft.row == 5 {
-                            draft.reset_team();
+                    if let Some(pick) = app.picker.take() {
+                        app.eff_label = pick.eff_label;
+                        app.eff_api = pick.eff_api;
+                        if let Some(p) = app.work.get(pick.row).cloned() {
+                            app.select_model(p);
                         }
-                        let (chosen_id, enabled, eff_l, eff_a, new_team) = draft.finish();
-                        if let Some(p) = app.work.iter().find(|x| x.id == chosen_id).cloned() {
-                            app.active = p;
-                        }
-                        app.team_enabled = enabled;
-                        app.eff_label = eff_l;
-                        app.eff_api = eff_a;
-                        app.sub_team = new_team;
-                        let summary = if app.active.discipline == "6.4" && app.team_enabled {
-                            app.sub_team.status_summary(app.eff_label)
-                        } else {
-                            team::single_summary(&app.active.id, app.eff_label)
-                        };
-                        app.push(LineStyle::Bold, format!("Team -> {summary}"));
-                        app.push_blank();
-                        app.scroll_offset = 0;
                     }
                 }
-                0x1b => {
-                    let Some(next) = read_byte(&mut reader) else {
-                        app.team_picker = None;
-                        app.push(LineStyle::Dim, "Team picker cancelled.");
-                        app.push_blank();
-                        app.render(last_size.0, last_size.1);
-                        continue;
-                    };
-                    if next == b'[' {
+                0x1b => match read_byte(&mut reader) {
+                    None => close = true,
+                    Some(next) if next == b'[' || next == b'O' => {
                         let mut seq = Vec::new();
-                        while let Some(c) = read_byte(&mut reader) {
+                        for _ in 0..16 {
+                            let Some(c) = read_byte(&mut reader) else { break };
                             seq.push(c);
-                            if (0x40..=0x7e).contains(&c) || seq.len() > 16 {
+                            if (0x40..=0x7e).contains(&c) {
                                 break;
                             }
                         }
-                        if let Some(ref mut draft) = app.team_picker {
-                            match seq.as_slice() {
-                                b"Z" => draft.prev_row(),
-                                b"A" => draft.cycle_value(false),
-                                b"B" => draft.cycle_value(true),
-                                b"C" => draft.cycle_effort(true),
-                                b"D" => draft.cycle_effort(false),
+                        if let Some(ref mut pick) = app.picker {
+                            match (wheel(&seq), seq.last()) {
+                                (Some(true), _) => pick.prev_row(),
+                                (Some(false), _) => pick.next_row(),
+                                _ if seq.first() == Some(&b'<') => dirty = false,
+                                (None, Some(b'Z') | Some(b'A')) => pick.prev_row(),
+                                (None, Some(b'B')) => pick.next_row(),
+                                (None, Some(b'C')) => pick.cycle_effort(true),
+                                (None, Some(b'D')) => pick.cycle_effort(false),
                                 _ => dirty = false,
                             }
                         }
-                    } else if next == b'O' {
-                        if let Some(c) = read_byte(&mut reader) {
-                            if let Some(ref mut draft) = app.team_picker {
-                                match c {
-                                    b'A' => draft.cycle_value(false),
-                                    b'B' => draft.cycle_value(true),
-                                    b'C' => draft.cycle_effort(true),
-                                    b'D' => draft.cycle_effort(false),
-                                    _ => dirty = false,
-                                }
-                            }
-                        }
-                    } else {
-                        dirty = false;
                     }
-                }
-                _ => {
-                    dirty = false;
-                }
+                    Some(_) => dirty = false,
+                },
+                _ => dirty = false,
+            }
+            if close {
+                app.picker = None;
+                app.push(LineStyle::Dim, "Model picker cancelled.");
+                app.push_blank();
             }
             if dirty {
                 let size = term_size();
@@ -1857,7 +1451,7 @@ pub fn run_tui() -> u8 {
                         app.cmd_menu_dismissed = false;
                         if matches!(
                             picked,
-                            "/effort" | "/info" | "/peek" | "/ask" | "/do" | "/sub" | "/sub-effort"
+                            "/effort" | "/info" | "/peek" | "/ask" | "/do"
                         ) {
                             let pre = format!("{picked} ");
                             app.buf = pre.chars().collect();
@@ -1941,6 +1535,12 @@ pub fn run_tui() -> u8 {
                         }
                     }
                     match seq.as_slice() {
+                        mouse if mouse.first() == Some(&b'<') => match wheel(mouse) {
+                            Some(true) => app.scroll_offset = app.scroll_offset.saturating_add(WHEEL_LINES),
+                            Some(false) => app.scroll_offset = app.scroll_offset.saturating_sub(WHEEL_LINES),
+                            // Clicks are ignored.
+                            None => dirty = false,
+                        },
                         b"5~" => {
                             // PgUp
                             app.scroll_offset = app.scroll_offset.saturating_add(8);
@@ -2082,12 +1682,22 @@ mod tests {
     #[test]
     fn command_menu_filters_prefix() {
         assert_eq!(filter_commands("/").len(), TUI_COMMANDS.len());
-        let or = filter_commands("/or");
-        assert_eq!(or.len(), 1);
-        assert_eq!(or[0].name, "/orchestrator");
+        let crew = filter_commands("/cr");
+        assert_eq!(crew.len(), 1);
+        assert_eq!(crew[0].name, "/crew");
         assert!(filter_commands("/use SUB-Q").is_empty());
         assert!(filter_commands("hello").is_empty());
         assert!(filter_commands("/zzz").is_empty());
+    }
+
+    #[test]
+    fn mouse_wheel_reports_are_told_apart() {
+        assert_eq!(wheel(b"<64;10;5M"), Some(true));
+        assert_eq!(wheel(b"<65;10;5M"), Some(false));
+        assert_eq!(wheel(b"<68;200;100M"), Some(true)); // with Shift
+        assert_eq!(wheel(b"<0;10;5M"), None); // a click
+        assert_eq!(wheel(b"<0;10;5m"), None);
+        assert_eq!(wheel(b"A"), None);
     }
 
     #[test]

@@ -12,7 +12,7 @@ const DISCIPLINES: [Discipline; 4] = [
     Discipline {
         code: "6.4", name: "Reflectical · Chaotic System", budget: "4M",
         members: ["Robust", "Zenith", "Savant"],
-        flagship_role: "Dynamic Orchestrator",
+        flagship_role: "Dynamic Reasoning",
     },
     Discipline {
         code: "6.3", name: "Synthetical · Complex System", budget: "3M",

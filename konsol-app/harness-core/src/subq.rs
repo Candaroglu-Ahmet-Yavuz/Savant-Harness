@@ -3,7 +3,6 @@
 //! Key lookup order (the key value is never printed or logged):
 //!   1. SUBQ_SAVANT_API_KEY environment variable
 //!   2. ~/.config/savant-harness/api-key (raw key)
-//!   3. ~/Desktop/bot-mem/Decision/SubQ/anahtar.env (SUBQ_SAVANT_API_KEY=...)
 //!
 //! The HTTP call runs through the system curl. The API key, headers and JSON
 //! body are passed to curl on stdin (curl -K -), so the key never appears in
@@ -48,22 +47,6 @@ fn clean_value(raw: &str) -> String {
     v.to_string()
 }
 
-fn parse_env_file(content: &str) -> Option<String> {
-    for line in content.lines() {
-        let s = line.trim();
-        let s = s.strip_prefix("export ").map(str::trim_start).unwrap_or(s);
-        if let Some(rest) = s.strip_prefix("SUBQ_SAVANT_API_KEY") {
-            if let Some(val) = rest.trim_start().strip_prefix('=') {
-                let v = clean_value(val);
-                if !v.is_empty() {
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
-}
-
 fn forced_mock() -> bool {
     std::env::var("SUBQ_FORCE_MOCK")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -86,11 +69,6 @@ pub fn key_source() -> Option<&'static str> {
                 return Some("~/.config/savant-harness/api-key");
             }
         }
-        if let Ok(c) = std::fs::read_to_string(h.join("Desktop/bot-mem/Decision/SubQ/anahtar.env")) {
-            if parse_env_file(&c).is_some() {
-                return Some("~/Desktop/bot-mem/Decision/SubQ/anahtar.env");
-            }
-        }
     }
     None
 }
@@ -109,9 +87,6 @@ pub fn load_api_key() -> Option<String> {
         if !v.is_empty() {
             return Some(v);
         }
-    }
-    if let Ok(c) = std::fs::read_to_string(h.join("Desktop/bot-mem/Decision/SubQ/anahtar.env")) {
-        return parse_env_file(&c);
     }
     None
 }
@@ -514,11 +489,4 @@ mod tests {
         assert!(e.contains("401") && e.contains("bad key"));
     }
 
-    #[test]
-    fn env_file_parsing() {
-        assert_eq!(
-            parse_env_file("# c\nexport SUBQ_API_KEY=zzz\nexport SUBQ_SAVANT_API_KEY=\"abc\"\r\n"),
-            Some("abc".into())
-        );
-    }
 }

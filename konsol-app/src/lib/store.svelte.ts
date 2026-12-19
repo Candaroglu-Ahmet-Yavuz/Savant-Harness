@@ -6,19 +6,17 @@ import {
   fetchProfiles,
   sendChat,
   sendMockPrompt,
+  snapDecide,
   type EngineStatus,
 } from "./backend";
 import { loadAgentCatalog } from "./agents-data";
 import { DESKTOP_RUNTIME, TEAM_ENVIRONMENT } from "./team-env";
-import {
-  activeSubs,
-  defaultSelection,
-  effortFromApi,
-  type TeamSelection,
-} from "./team-select";
+import { describeInline, stripInline } from "./inline";
+import { SNAP_FOR, answerWithSnap, snapGuide } from "./snap";
 import {
   EFFORT_API_MAP,
   ENGINE_ID,
+  effortForModel,
   type AppInfo,
   type Area,
   type Effort,
@@ -36,34 +34,19 @@ export interface AttachmentEntry {
   url?: string;
 }
 
-export interface TeamStep {
-  agent: string;
-  phase: "planning" | "sub-agent" | "final";
-  status: "working" | "done" | "failed";
-  /** Effort label used for this step (Low | High | Max). */
-  effort: string;
-  ms: number;
-  tokIn: number;
-  tokOut: number;
-  tokReason: number;
-  tokCache: number;
-  /** Handoff note (sub-agent text or error message); shown folded in the UI. */
-  note?: string;
-}
-
 export interface MessageEntry {
   id: number;
   sender: "user" | "mock";
   /** Engine error card; excluded from live history. */
   error?: boolean;
-  /** Completed team run attached to the final orchestrator reply. */
-  teamRun?: { steps: TeamStep[] };
   attachments?: AttachmentEntry[];
   area: Area;
   model: string;
   effort: Effort;
   effortApi: ReasoningEffort;
   text: string;
+  /** The reply is still arriving. */
+  streaming?: boolean;
   at?: number;
   ms?: number;
   tokIn?: number;
@@ -201,6 +184,8 @@ export interface ConversationThread {
   createdAt: number;
   updatedAt: number;
   messages: MessageEntry[];
+  /** Created for a split pane; kept out of RECENTS until it has a message. */
+  paneOnly?: boolean;
 }
 
 const STORAGE_THEME = "savant-harness-theme";
@@ -292,7 +277,7 @@ function createThread(area: Area, projectId?: string | null): ConversationThread
   return {
     id: `t-${threadSeq++}`,
     area,
-    title: "New chat",
+    title: area === "work" ? "New Work" : "New Chat",
     ...(projectId ? { projectId } : {}),
     createdAt: now,
     updatedAt: now,
@@ -351,6 +336,8 @@ export const consoleState = $state({
     chat: "",
     work: "",
   },
+  /** Pictures and files waiting in the single Chat box. */
+  draftFiles: { chat: [] as AttachmentEntry[], work: [] as AttachmentEntry[] },
 });
 
 export function applyTheme(theme: Theme = consoleState.theme): void {
@@ -377,6 +364,9 @@ export function setArea(area: Area): void {
 
 export function selectProfile(profileId: string): void {
   consoleState.selectedModelId[consoleState.area] = profileId;
+  if (consoleState.area === "chat") {
+    consoleState.effortByArea.chat = effortForModel(profileId) ?? consoleState.effortByArea.chat;
+  }
   consoleState.modelMenuOpen = false;
   consoleState.modelSearchQuery = "";
   persistSelection();
@@ -475,6 +465,14 @@ export function openProject(projectId: string | null): void {
   consoleState.view = "projects";
 }
 
+/** Adds an empty Chat thread for a split pane without changing the active one. */
+export function createPaneThread(): string {
+  const fresh = createThread("chat", consoleState.activeProjectId);
+  fresh.paneOnly = true;
+  consoleState.threads.push(fresh);
+  return fresh.id;
+}
+
 export function startNewChat(projectId?: string | null): void {
   consoleState.view = "console";
   const area = consoleState.area;
@@ -486,6 +484,7 @@ export function startNewChat(projectId?: string | null): void {
   consoleState.threads.unshift(fresh);
   consoleState.activeThreadId[area] = fresh.id;
   consoleState.drafts[area] = "";
+  consoleState.draftFiles[area] = [];
   consoleState.view = "console";
   if (targetProjectId) {
     const proj = consoleState.projects.find((p) => p.id === targetProjectId);
@@ -504,12 +503,6 @@ export function openThread(threadId: string): void {
   consoleState.activeThreadId[target.area] = target.id;
   consoleState.modelMenuOpen = false;
   consoleState.view = "console";
-}
-
-export function activeWorkTeam(): ProfileItem[] {
-  const current = activeProfile();
-  if (!current) return [];
-  return consoleState.profiles.work.filter((p) => p.discipline === current.discipline);
 }
 
 export async function initConsole(): Promise<void> {
@@ -532,7 +525,8 @@ export async function initConsole(): Promise<void> {
     if (!workList.some((p) => p.id === consoleState.selectedModelId.work) && workList[0]) {
       consoleState.selectedModelId.work = workList[0].id;
     }
-    applyTeamSelection(teamSelectionState.work);
+    consoleState.effortByArea.chat =
+      effortForModel(consoleState.selectedModelId.chat) ?? consoleState.effortByArea.chat;
     persistSelection();
     consoleState.profilesError = "";
   } catch (err) {
@@ -608,258 +602,54 @@ export function isRawToolCallJson(text: string): boolean {
   }
 }
 
-// --- Team run (Work + 6.4 orchestrator, live engine only) ------------------
-// Ported from the CLI team flow: plan (600) -> up to 3 sub-agents in order
-// (600 each) -> final synthesis (1200). Max 5 calls; a failed step is marked
-// "failed" and the flow continues with the notes it has.
+/** Threads with a request in flight; split panes answer independently. */
+export const busyThreads = $state<Record<string, boolean>>({});
 
-export const MAX_SUBAGENTS = 3;
-export const PLAN_MAX_TOKENS = 600;
-export const SUBAGENT_MAX_TOKENS = 600;
-export const FINAL_MAX_TOKENS = 1200;
+/** A split Chat pane: its own thread, model, effort and message text. */
+export interface PaneTarget {
+  threadId: string;
+  modelId: string;
+  effort: Effort;
+  text: string;
+}
 
-export const teamState = $state<{ running: boolean; steps: TeamStep[] }>({
-  running: false,
-  steps: [],
-});
+export async function submitMessage(
+  attachments?: AttachmentEntry[],
+  pane?: PaneTarget,
+): Promise<void> {
+  const area = pane ? "chat" : consoleState.area;
+  const text = (pane ? pane.text : consoleState.drafts[area]).trim();
+  if (!text && !(attachments && attachments.length > 0)) return;
 
-// --- Team selection (Work picker), persisted per area ----------------------
-const STORAGE_TEAM = "savant-harness-team";
+  const thread = pane
+    ? consoleState.threads.find((t) => t.id === pane.threadId)
+    : activeThread();
+  if (!thread || busyThreads[thread.id]) return;
+  const modelId = pane?.modelId ?? activeProfile()?.id ?? "not selected";
+  const effort = pane?.effort ?? consoleState.effortByArea[area];
 
-function readTeamSelection(): TeamSelection {
-  const fallback = defaultSelection([]);
+  busyThreads[thread.id] = true;
   try {
-    const raw = localStorage.getItem(STORAGE_TEAM);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { work?: TeamSelection };
-    const w = parsed.work;
-    if (!w || typeof w !== "object" || !Array.isArray(w.team?.slots)) return fallback;
-    return {
-      orchestrator: typeof w.orchestrator === "string" ? w.orchestrator : null,
-      orchEffortApi: w.orchEffortApi ?? "high",
-      team: w.team,
-      singleModel: typeof w.singleModel === "string" ? w.singleModel : fallback.singleModel,
-      singleEffortApi: w.singleEffortApi ?? "high",
-    };
-  } catch {
-    return fallback;
+    await deliver({ area, thread, modelId, effort, text, attachments, fromPane: Boolean(pane) });
+  } finally {
+    busyThreads[thread.id] = false;
   }
 }
 
-export const teamSelectionState = $state<{ work: TeamSelection }>({
-  work: readTeamSelection(),
-});
-
-export function applyTeamSelection(next: TeamSelection): void {
-  teamSelectionState.work = next;
-  try {
-    localStorage.setItem(STORAGE_TEAM, JSON.stringify({ work: next }));
-  } catch {
-    // Storage unavailable; selection stays in memory.
-  }
-  // Keep the classic selection in sync so the rest of the app (titles,
-  // metrics) follows the effective model and orchestrator effort.
-  const effective = next.orchestrator ?? next.singleModel;
-  consoleState.selectedModelId.work = effective;
-  const api = next.orchestrator ? next.orchEffortApi : next.singleEffortApi;
-  consoleState.effortByArea.work =
-    api === "low" ? "Light" : api === "max" ? "High" : "Medium";
-}
-
-const SUBTASK_HINTS: Record<string, string> = {
-  "SUB-Q6.3-Vertex": "Synthesize system relationships, fit, conflicts, and uncertainties for",
-  "SUB-Q6.3-Zenith": "Propose an applicable integration plan and limits for",
-  "SUB-Q6.3-Savant": "Check first principles, alternative routes, and missing evidence for",
-  "SUB-Q6.1-Savant": "Identify root causes, competing hypotheses, and evidence for",
-  "SUB-Q6.1-Robust": "Challenge hidden assumptions and edge-case possibilities in",
-  "SUB-Q6.1-Vertex": "Map technical structure, dependencies, and early failure points in",
-  "SUB-Q6.2-Vertex": "Compare impacts, costs, and causal effects of options for",
-  "SUB-Q6.2-Robust": "Probe post-decision uncertainties, sustainability, and failure risks for",
-  "SUB-Q6.2-Zenith": "Form a justified solution decision from the evidence and risk review for",
-};
-
-function defaultSubtask(agentId: string, task: string): string {
-  const hint = SUBTASK_HINTS[agentId] ?? "Analyze";
-  return `${hint}: ${task.slice(0, 120)}`;
-}
-
-async function runTeamFlow(args: {
+async function deliver(input: {
+  area: Area;
   thread: ConversationThread;
   modelId: string;
   effort: Effort;
-  effortApi: ReasoningEffort;
   text: string;
   attachments?: AttachmentEntry[];
-  history: { role: string; content: string }[];
-  selection: TeamSelection;
+  fromPane: boolean;
 }): Promise<void> {
-  const { thread, modelId, effort, effortApi, text, attachments, history, selection } = args;
-  const subs = activeSubs(selection.team);
-  const team = subs.map((s) => s.id);
-  const subEffortLabel = (id: string) =>
-    effortFromApi(subs.find((s) => s.id === id)?.effortApi ?? "high").label;
-  const orchEffortLabel = effortFromApi(selection.orchEffortApi).label;
-  const toCatalogEffort = (label: string): Effort =>
-    label === "Low" ? "Light" : label === "Max" ? "High" : "Medium";
-  const steps: TeamStep[] = [];
-  teamState.running = true;
-  teamState.steps = steps;
-
-  const begin = (agent: string, phase: TeamStep["phase"], effortLabel = "High"): TeamStep => {
-    const step: TeamStep = {
-      agent, phase, status: "working", effort: effortLabel, ms: 0, tokIn: 0, tokOut: 0, tokReason: 0, tokCache: 0,
-    };
-    steps.push(step);
-    teamState.steps = [...steps];
-    return step;
-  };
-  const finish = (step: TeamStep, reply: { usage: { prompt: number; completion: number; cached: number; reasoning: number }; ms: number }, note?: string) => {
-    step.status = "done";
-    step.ms = reply.ms;
-    step.tokIn = reply.usage.prompt;
-    step.tokOut = reply.usage.completion;
-    step.tokCache = reply.usage.cached;
-    step.tokReason = reply.usage.reasoning;
-    if (note !== undefined) step.note = note;
-    teamState.steps = [...steps];
-  };
-  const fail = (step: TeamStep, err: unknown, startedAt: number) => {
-    step.status = "failed";
-    step.ms = Math.round(performance.now() - startedAt);
-    step.note = err instanceof Error ? err.message : String(err);
-    teamState.steps = [...steps];
-  };
-  const call = (
-    agentId: string,
-    system: string,
-    messages: { role: string; content: string }[],
-    maxTokens: number,
-    effortLabel: string,
-  ) => sendChat("work", agentId, toCatalogEffort(effortLabel), system, messages, maxTokens);
-  void effortApi;
-  void effort;
-
-  // 1) Orchestrator planning
-  let planned: { agent: string; task: string }[] = [];
-  {
-    const step = begin(modelId, "planning", orchEffortLabel);
-    const startedAt = performance.now();
-    const system = `${systemPromptFor("work", modelId)}\n\nORCHESTRATOR PLANNING MODE: Divide the user's request into concise one-sentence subtasks for your sub-agent team in order (${team.join(" -> ")}). Respond with ONLY a JSON array of up to ${MAX_SUBAGENTS} objects: [{"agent":"SUB-Q6.x-Name","task":"one-sentence instruction"}]. No prose outside JSON.`;
-    try {
-      const reply = await call(modelId, system, [{ role: "user", content: text }], PLAN_MAX_TOKENS, orchEffortLabel);
-      finish(step, reply);
-      planned = parsePlan(reply.text, team);
-    } catch (err) {
-      fail(step, err, startedAt);
-    }
-    if (planned.length === 0) {
-      planned = team.slice(0, MAX_SUBAGENTS).map((agent) => ({ agent, task: defaultSubtask(agent, text) }));
-    }
-  }
-
-  // 2) Sub-agents, in order; failures are noted and the flow continues.
-  const notes: string[] = [];
-  let callsMade = 1;
-  for (const item of planned.slice(0, MAX_SUBAGENTS)) {
-    if (callsMade + 1 >= 5) break; // reserve one call for the final synthesis
-    const step = begin(item.agent, "sub-agent", subEffortLabel(item.agent));
-    const startedAt = performance.now();
-    const system = `${systemPromptFor("work", item.agent)}\n\nSUB-AGENT HANDOFF CONTRACT: Keep your response concise (under 250 words) using these exact 7 headings:\nsource: ${item.agent}\ntarget: ${modelId}\nproblem: <1-2 lines>\nevidence: <facts/observations>\nalternatives: <options>\nuncertainties: <gaps/risks>\nrequested_action: <next step for orchestrator>`;
-    const user = `User task:\n${text}\n\nAssigned subtask for ${item.agent}:\n${item.task}\n\nPrior sub-agent handoff notes:\n${notes.length ? notes.join("\n---\n") : "None yet."}`;
-    callsMade++;
-    try {
-      const reply = await call(item.agent, system, [{ role: "user", content: user }], SUBAGENT_MAX_TOKENS, subEffortLabel(item.agent));
-      finish(step, reply, reply.text.trim());
-      notes.push(`[${item.agent}]\n${reply.text.trim()}`);
-    } catch (err) {
-      fail(step, err, startedAt);
-      notes.push(`[${item.agent}] FAILED: ${step.note ?? "unknown error"}`);
-    }
-  }
-
-  // 3) Final orchestrator synthesis
-  const step = begin(modelId, "final", orchEffortLabel);
-  const startedAt = performance.now();
-  const system = `${systemPromptFor("work", modelId)}\n\nORCHESTRATOR FINAL SYNTHESIS: Combine the sub-agent handoff notes into a clear, actionable final answer to the user's request. If any sub-agent failed, acknowledge it transparently without fabricating missing evidence. End with a brief 'Evidence & Uncertainties' section.`;
-  const notesText = notes.length ? notes.join("\n\n---\n\n") : "No sub-agent handoff notes were produced.";
-  let finalText: string;
-  try {
-    const reply = await call(
-      modelId,
-      system,
-      [...history, { role: "user", content: `User task:\n${text}\n\nSub-agent handoff notes:\n${notesText}` }],
-      FINAL_MAX_TOKENS,
-      orchEffortLabel,
-    );
-    finish(step, reply);
-    finalText = isRawToolCallJson(reply.text) ? TOOL_JSON_FALLBACK : reply.text;
-  } catch (err) {
-    fail(step, err, startedAt);
-    finalText = `Final orchestrator synthesis failed (${step.note ?? "unknown error"}). Available sub-agent handoff notes:\n\n${notesText}`;
-  }
-
-  const sum = (k: "tokIn" | "tokOut" | "tokReason" | "tokCache" | "ms") =>
-    steps.reduce((n, s) => n + s[k], 0);
-  thread.messages.push({
-    id: messageSeq++,
-    sender: "mock",
-    area: "work",
-    model: modelId,
-    effort,
-    effortApi,
-    text:
-      attachments && attachments.length > 0
-        ? `${finalText}\n${attachments.length} attachment(s) received (not uploaded)`
-        : finalText,
-    teamRun: { steps: steps.map((s) => ({ ...s })) },
-    at: Date.now(),
-    ms: sum("ms"),
-    tokIn: sum("tokIn"),
-    tokOut: sum("tokOut"),
-    tokReason: sum("tokReason"),
-    tokCacheRead: sum("tokCache"),
-    tokCacheWrite: 0,
-  });
-  teamState.running = false;
-}
-
-function parsePlan(raw: string, team: string[]): { agent: string; task: string }[] {
-  const start = raw.indexOf("[");
-  const end = raw.lastIndexOf("]");
-  if (start < 0 || end <= start) return [];
-  try {
-    const parsed = JSON.parse(raw.slice(start, end + 1)) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const out: { agent: string; task: string }[] = [];
-    for (const item of parsed) {
-      if (out.length >= MAX_SUBAGENTS) break;
-      const rec = item as { agent?: unknown; task?: unknown };
-      if (typeof rec.agent !== "string" || typeof rec.task !== "string") continue;
-      const canonical = team.find((t) => t.toLowerCase() === (rec.agent as string).trim().toLowerCase());
-      const task = (rec.task as string).trim();
-      if (canonical && task && !out.some((p) => p.agent === canonical)) {
-        out.push({ agent: canonical, task });
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-export async function submitMessage(attachments?: AttachmentEntry[]): Promise<void> {
-  const area = consoleState.area;
-  const text = consoleState.drafts[area].trim();
-  if (!text && !(attachments && attachments.length > 0)) return;
-
-  const thread = activeThread();
-  const profile = activeProfile();
-  const modelId = profile?.id ?? "not selected";
-  const effort = consoleState.effortByArea[area];
+  const { area, thread, modelId, effort, text, attachments, fromPane } = input;
   const effortApi = EFFORT_API_MAP[effort];
 
   if (thread.messages.length === 0) {
-    const titleSource = text || attachments?.[0]?.name || "Attachment";
+    const titleSource = stripInline(text).trim() || attachments?.[0]?.name || "Attachment";
     thread.title = titleSource.length > 36 ? titleSource.slice(0, 36) + "…" : titleSource;
   }
   thread.updatedAt = Date.now();
@@ -875,41 +665,55 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     at: Date.now(),
   });
-  consoleState.drafts[area] = "";
+  if (!fromPane) consoleState.drafts[area] = "";
 
   const history = thread.messages.slice(0, -1).reduce((n, m) => n + estimateTokens(m.text), 0);
 
   if (consoleState.engineConnected) {
-    consoleState.sending = true;
+    if (!fromPane) consoleState.sending = true;
     const liveMessages = thread.messages
-      .filter((m) => !m.error && m.text.trim().length > 0)
+      .filter((m) => !m.error && (m.text.trim().length > 0 || (m.attachments?.length ?? 0) > 0))
       .map((m) => ({
         role: m.sender === "user" ? "user" : "assistant",
-        content: m.text,
+        // A message with files only still counts as a turn.
+        content: stripInline(m.text).trim()
+          ? describeInline(m.text, m.attachments)
+          : `[Attached: ${m.attachments?.map((a) => a.name).join(", ")}. You cannot see the contents.]`,
       }));
-    const selection = teamSelectionState.work;
-    if (area === "work" && selection.orchestrator && activeSubs(selection.team).length > 0) {
-      try {
-        await runTeamFlow({
-          thread,
-          modelId,
-          effort,
-          effortApi,
-          text,
-          attachments,
-          history: liveMessages.slice(0, -1),
-          selection,
-        });
-      } finally {
-        consoleState.sending = false;
-        teamState.running = false;
-      }
-      consoleState.usageVersion++;
-      thread.updatedAt = Date.now();
-      return;
-    }
+    // The reply appears as it is written; anything that opens like JSON or a
+    // code block is held back until it is whole (a tool or Snap request).
+    let writing: MessageEntry | null = null;
+    const show = (prefix: string) => {
+      let buffer = "";
+      return (piece: string) => {
+        buffer += piece;
+        if (!writing) {
+          if (!buffer.trim() || /^\s*(\{|`)/.test(buffer)) return;
+          thread.messages.push({
+            id: messageSeq++, sender: "mock", area, model: modelId, effort, effortApi,
+            text: "", streaming: true, at: Date.now(),
+          });
+          writing = thread.messages[thread.messages.length - 1];
+        }
+        writing.text = prefix + buffer;
+      };
+    };
     try {
-      let live = await sendChat(area, modelId, effort, systemPromptFor(area, modelId), liveMessages);
+      // A Work Zenith may consult its Snap decision model.
+      const snap = area === "work" ? SNAP_FOR[modelId] : undefined;
+      const system = snap
+        ? `${systemPromptFor(area, modelId)}\n\n${snapGuide(snap)}`
+        : systemPromptFor(area, modelId);
+      let live = await sendChat(area, modelId, effort, system, liveMessages, 0, show(""));
+      if (snap) {
+        live = await answerWithSnap({
+          snap,
+          first: live,
+          history: liveMessages,
+          ask: (messages, prefix) => sendChat(area, modelId, effort, system, messages, 0, show(prefix)),
+          decide: (payload) => snapDecide(snap, payload),
+        });
+      }
       if (isRawToolCallJson(live.text)) {
         const retryMessages = [
           ...liveMessages,
@@ -934,9 +738,9 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
         attachments && attachments.length > 0
           ? `${live.text}\n${attachments.length} attachment(s) received (not uploaded)`
           : live.text;
-      thread.messages.push({
-        id: messageSeq++,
-        sender: "mock",
+      const done = {
+        id: writing ? (writing as MessageEntry).id : messageSeq++,
+        sender: "mock" as const,
         area,
         model: modelId,
         effort,
@@ -949,11 +753,15 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
         tokReason: live.usage.reasoning,
         tokCacheRead: live.usage.cached,
         tokCacheWrite: 0,
-      });
+      };
+      if (writing) Object.assign(writing, done, { streaming: false });
+      else thread.messages.push(done);
     } catch (err) {
       // Keep the user's message; restore the draft so nothing is lost.
-      if (consoleState.drafts[area] === "") consoleState.drafts[area] = text;
+      if (!fromPane && consoleState.drafts[area] === "") consoleState.drafts[area] = text;
       const message = err instanceof Error ? err.message : String(err);
+      // A half-written reply is replaced by the error.
+      if (writing) thread.messages.pop();
       thread.messages.push({
         id: messageSeq++,
         sender: "mock",
@@ -972,7 +780,7 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
         tokCacheWrite: 0,
       });
     } finally {
-      consoleState.sending = false;
+      if (!fromPane) consoleState.sending = false;
     }
     consoleState.usageVersion++;
     thread.updatedAt = Date.now();
@@ -980,7 +788,7 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
   }
 
   const t0 = performance.now();
-  const reply = await sendMockPrompt(area, modelId, effort, text);
+  const reply = await sendMockPrompt(area, modelId, effort, describeInline(text, attachments));
   const ms = Math.round(performance.now() - t0);
   const replyText =
     attachments && attachments.length > 0
@@ -1043,7 +851,9 @@ export function deleteThread(threadId: string): void {
   const wasActive = consoleState.activeThreadId[target.area] === threadId;
   consoleState.threads = consoleState.threads.filter((t) => t.id !== threadId);
   if (wasActive) {
-    const next = consoleState.threads.find((t) => t.area === target.area);
+    const next = consoleState.threads.find(
+      (t) => t.area === target.area && (!t.paneOnly || t.messages.length > 0),
+    );
     if (next) consoleState.activeThreadId[target.area] = next.id;
     else {
       const prev = consoleState.area;

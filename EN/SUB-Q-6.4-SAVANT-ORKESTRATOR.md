@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 Here you captured the core principle behind why Savant can be a strong orchestrator: the quality of the options and evidence behind a solution comes before the speed of the solution.
 
 Robust leans toward rapid action in chaotic conditions, while Zenith focuses on deciding among options. Savant's distinction is surfacing alternatives that have not yet been considered and identifying missing evidence.

@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 # Savant-Harness — The 12 Core AI Agents / 12 Temel AI Ajanı
 
 Source / Kaynak: `Savant-Harness/SAVANT-HARNESS-MASTER.md` (§2 4×3 matrix, §3 triple identity, §4 orchestrator matrix, §5 rules).

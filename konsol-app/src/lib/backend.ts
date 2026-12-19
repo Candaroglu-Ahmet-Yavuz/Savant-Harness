@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   DISCIPLINE_TITLES,
   ENGINE_ID,
@@ -166,15 +166,19 @@ export async function sendChat(
   system: string,
   messages: { role: string; content: string }[],
   maxTokens = 0,
+  // Given: the answer arrives piece by piece.
+  onDelta?: (piece: string) => void,
 ): Promise<ChatReply> {
-  const raw = (await invoke<RawRecord>("send_chat", {
-    area,
-    model,
-    effort,
-    system,
-    messages,
-    maxTokens,
-  })) as RawRecord;
+  const request = { area, model, effort, system, messages, maxTokens };
+  let channel: Channel<string> | undefined;
+  if (onDelta) {
+    channel = new Channel<string>();
+    channel.onmessage = onDelta;
+  }
+  const raw = (await invoke<RawRecord>(
+    channel ? "send_chat_stream" : "send_chat",
+    channel ? { ...request, onDelta: channel } : request,
+  )) as RawRecord;
   const usage = (raw.usage ?? {}) as RawRecord;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   return {
@@ -187,4 +191,9 @@ export async function sendChat(
     },
     ms: num(raw.ms),
   };
+}
+
+/** Raw Decisions API reply for a Zenith's Snap questions. */
+export async function snapDecide(model: string, payload: string): Promise<string> {
+  return invoke<string>("snap_decide", { model, payload });
 }

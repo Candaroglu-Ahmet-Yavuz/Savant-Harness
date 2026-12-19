@@ -36,16 +36,6 @@ fn models_lists_12_work_models_in_catalog_order() {
     assert!(pos("SUB-Q6.2-Vertex") < pos("SUB-Q6.1-Savant"));
 }
 
-#[test]
-fn subagents_rejects_non_64_orchestrator() {
-    let out = run(&["subagents", "--orchestrator", "SUB-Q6.2-Zenith"]);
-    assert!(!out.status.success());
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("Only 6.4 models can orchestrate"), "{err}");
-    let ok = run(&["subagents", "--orchestrator", "SUB-Q6.4-Savant"]);
-    assert!(ok.status.success());
-    assert!(stdout(&ok).contains("SUB-Q6.2-Zenith"));
-}
 
 #[test]
 fn models_json_and_area_filter() {
@@ -82,7 +72,6 @@ fn agents_tier_filter() {
     let out = run(&["agents", "--tier", "6.2"]);
     assert!(out.status.success());
     let text = stdout(&out);
-    assert!(text.contains("SUB-Q6.2-Zenith"));
     assert!(!text.contains("SUB-Q6.4-Robust  ·"));
 }
 
@@ -91,8 +80,7 @@ fn agents_show_agent_and_bot_and_unknown() {
     let out = run(&["agents", "show", "SUB-Q6.4-Savant"]);
     assert!(out.status.success());
     let text = stdout(&out);
-    assert!(text.contains("Orchestrator : yes"));
-    assert!(text.contains("SUB-Q6.2-Zenith"));
+    assert!(text.contains("Evidence-Based Reasoning") && !text.contains("Orchestrator"), "{text}");
 
     let out = run(&["agents", "show", "Robust"]);
     assert!(out.status.success());
@@ -102,18 +90,6 @@ fn agents_show_agent_and_bot_and_unknown() {
     assert_eq!(out.status.code(), Some(3));
 }
 
-#[test]
-fn orchestrators_only_64_and_tier_message() {
-    let out = run(&["orchestrators"]);
-    assert!(out.status.success());
-    let text = stdout(&out);
-    assert!(text.contains("SUB-Q6.4-Robust"));
-    assert!(!text.contains("SUB-Q6.3-Vertex  ·"));
-
-    let out = run(&["orchestrators", "--tier", "6.1"]);
-    assert!(out.status.success());
-    assert!(stdout(&out).contains("Only 6.4 models can orchestrate"));
-}
 
 #[test]
 fn chat_one_shot_uses_mock_chain() {
@@ -214,8 +190,7 @@ fn version_and_help() {
     assert!(text.contains("disconnect"), "{text}");
     assert!(text.contains("status"), "{text}");
     assert!(text.contains("models"), "{text}");
-    assert!(text.contains("orchestrator"), "{text}");
-    assert!(text.contains("subagents"), "{text}");
+    assert!(!text.contains("orchestrator") && !text.contains("subagents"), "{text}");
 }
 
 #[test]
@@ -243,9 +218,6 @@ fn no_args_opens_interactive_repl_with_exit_zero() {
     assert!(text.contains("Engine not connected (mock)"), "{text}");
     assert!(text.contains("12. SUB-Q6.1-Vertex"), "{text}");
     assert!(text.contains("SUB-Q6.4-Savant ›"), "{text}");
-    assert!(text.contains("Delegation trace"), "{text}");
-    assert!(text.contains("SUB-Q6.2-Vertex"), "{text}");
-    assert!(text.contains("SUB-Q6.2-Zenith"), "{text}");
     assert!(
         text.contains("Engine not connected (mock). Selection: SUB-Q6.4-Savant · Effort: Max"),
         "{text}"
@@ -260,7 +232,7 @@ fn no_args_opens_interactive_repl_with_exit_zero() {
 }
 
 #[test]
-fn interactive_repl_orchestrator_subagents_info_and_non_64_notice() {
+fn interactive_repl_info_effort_and_usage() {
     let home = std::env::temp_dir().join(format!("subq-repl2-{}", std::process::id()));
     let mut child = Command::new(env!("CARGO_BIN_EXE_subq"))
         .env("HOME", &home)
@@ -275,18 +247,16 @@ fn interactive_repl_orchestrator_subagents_info_and_non_64_notice() {
         .as_mut()
         .unwrap()
         .write_all(
-            b"2\n3\n3\n/info SUB-Q6.3-Vertex\n/effort max\n/use SUB-Q6.2-Zenith\ncheck risks\n/usage\n/help\n/exit\n",
+            b"1\n3\n/info SUB-Q6.3-Vertex\n/effort max\n/use SUB-Q6.2-Zenith\ncheck risks\n/usage\n/help\n/exit\n",
         )
         .unwrap();
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
-    assert!(text.contains("Orchestrators (6.4 only):"), "{text}");
-    assert!(text.contains("Subagents (grouped by 6.4 orchestrator):"), "{text}");
+    assert!(!text.to_lowercase().contains("orchestrat"), "{text}");
     assert!(text.contains("Complex Systems & Synthetical Reasoning"), "{text}");
     assert!(text.contains("Effort -> Max"), "{text}");
     assert!(text.contains("SUB-Q6.2-Zenith ›"), "{text}");
-    assert!(text.contains("Only 6.4 models can orchestrate"), "{text}");
     assert!(
         text.contains("Engine not connected (mock). Selection: SUB-Q6.2-Zenith · Effort: Max"),
         "{text}"
@@ -496,13 +466,12 @@ esac
     repl.stdin
         .as_mut()
         .unwrap()
-        .write_all(b"/use SUB-Q6.4-Savant\n/team off\n/effort max\nrun live test\n/usage\n/exit\n")
+        .write_all(b"/use SUB-Q6.4-Savant\n/effort max\nrun live test\n/usage\n/exit\n")
         .unwrap();
     let repl_out = repl.wait_with_output().unwrap();
     assert_eq!(repl_out.status.code(), Some(0));
     let rtxt = stdout(&repl_out);
     assert!(rtxt.contains("Engine connected · subq-savant-1.4"), "{rtxt}");
-    assert!(rtxt.contains("Team orchestration -> off"), "{rtxt}");
     assert!(rtxt.contains("Live reply from fake SubQ engine."), "{rtxt}");
     assert!(rtxt.contains("in 1000 · cache 200 · out 350 · reasoning 150 · total 1700 tok"), "{rtxt}");
     assert!(rtxt.contains("$0.0004"), "{rtxt}");
@@ -584,101 +553,6 @@ printf '{"data":[{"id":"subq-savant-1.4"}]}\n200\n'
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn live_team_orchestration_runs_plan_subagents_final_and_handles_failure() {
-    let dir = std::env::temp_dir().join(format!("subq-team-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-
-    let fake_curl = dir.join("fake-curl-team");
-    write_executable(
-        &fake_curl,
-        r#"#!/bin/sh
-cat >/dev/null
-BODY_FILE=""
-for arg in "$@"; do
-  case "$arg" in
-    @*) BODY_FILE="${arg#@}" ;;
-  esac
-done
-
-BODY=""
-if [ -n "$BODY_FILE" ] && [ -f "$BODY_FILE" ]; then
-  BODY=$(cat "$BODY_FILE")
-fi
-
-case "$BODY" in
-  *"ORCHESTRATOR PLANNING MODE"*)
-    printf '%s\n200\n' '{"choices":[{"message":{"content":"[{\"agent\":\"SUB-Q6.2-Vertex\",\"task\":\"Compare costs.\"},{\"agent\":\"SUB-Q6.2-Robust\",\"task\":\"Check future risks.\"},{\"agent\":\"SUB-Q6.2-Zenith\",\"task\":\"Form justified decision.\"}]"}}],"usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150}}'
-    ;;
-  *"SUB-Q6.2-Robust"*"SUB-AGENT HANDOFF CONTRACT"*)
-    # Simulate a transient failure on one sub-agent; pipeline must continue!
-    printf '%s\n500\n' '{"error":{"message":"temporary upstream error"}}'
-    ;;
-  *"SUB-Q6.2-Vertex"*"SUB-AGENT HANDOFF CONTRACT"*)
-    printf '%s\n200\n' '{"choices":[{"message":{"content":"source: SUB-Q6.2-Vertex\ntarget: SUB-Q6.4-Savant\nproblem: cost\nevidence: low overhead\nalternatives: A vs B\nuncertainties: scale\nrequested_action: pass to Robust"}}],"usage":{"prompt_tokens":200,"completion_tokens":80,"total_tokens":280}}'
-    ;;
-  *"SUB-Q6.2-Zenith"*"SUB-AGENT HANDOFF CONTRACT"*)
-    printf '%s\n200\n' '{"choices":[{"message":{"content":"source: SUB-Q6.2-Zenith\ntarget: SUB-Q6.4-Savant\nproblem: decision\nevidence: Vertex comparison\nalternatives: A\nuncertainties: Robust step failed\nrequested_action: audit"}}],"usage":{"prompt_tokens":250,"completion_tokens":90,"total_tokens":340}}'
-    ;;
-  *"ORCHESTRATOR FINAL SYNTHESIS"*)
-    printf '%s\n200\n' '{"choices":[{"message":{"content":"Final orchestrated answer.\n\nEvidence & Uncertainties:\n- Vertex and Zenith succeeded; Robust failed and was noted."}}],"usage":{"prompt_tokens":400,"completion_tokens":120,"total_tokens":520}}'
-    ;;
-  *)
-    printf '%s\n200\n' '{"choices":[{"message":{"content":"Direct single-agent reply."}}],"usage":{"prompt_tokens":50,"completion_tokens":20,"total_tokens":70}}'
-    ;;
-esac
-"#,
-    );
-
-    let mut repl = Command::new(env!("CARGO_BIN_EXE_subq"))
-        .env("HOME", &dir)
-        .env("NO_COLOR", "1")
-        .env("SUBQ_API_KEY", "sk-proj-team-secret-456")
-        .env("SUBQ_CURL_BIN", &fake_curl)
-        .env_remove("SUBQ_FORCE_MOCK")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-
-    repl.stdin
-        .as_mut()
-        .unwrap()
-        .write_all(
-            b"/howto agents\n/use SUB-Q6.4-Savant\nevaluate migration\n/use SUB-Q6.2-Zenith\nquick check\n/exit\n",
-        )
-        .unwrap();
-    let out = repl.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let txt = stdout(&out);
-
-    // /howto agents teaching guide
-    assert!(txt.contains("How Sub-Agents & 6.4 Orchestration Work:"), "{txt}");
-    assert!(txt.contains("Max 3 sub-agents and max 5 API calls per turn"), "{txt}");
-
-    // Live 5-step team run with 1 resilient failure
-    assert!(txt.contains("▸ SUB-Q6.4-Savant … working (planning)"), "{txt}");
-    assert!(txt.contains("▸ SUB-Q6.2-Vertex … working (sub-agent)"), "{txt}");
-    assert!(txt.contains("✓ SUB-Q6.2-Vertex (sub-agent)"), "{txt}");
-    assert!(txt.contains("✗ SUB-Q6.2-Robust (sub-agent) · failed"), "{txt}");
-    assert!(txt.contains("✓ SUB-Q6.2-Zenith (sub-agent)"), "{txt}");
-    assert!(txt.contains("✓ SUB-Q6.4-Savant (final)"), "{txt}");
-    assert!(txt.contains("Final orchestrated answer."), "{txt}");
-    assert!(txt.contains("Evidence & Uncertainties"), "{txt}");
-    assert!(txt.contains("Team total (live): 5 steps (1 failed)"), "{txt}");
-    assert!(txt.contains("total 1290 tok"), "{txt}");
-
-    // Non-6.4 model runs direct single call with lock note
-    assert!(txt.contains("Only 6.4 models can orchestrate — direct single call"), "{txt}");
-    assert!(txt.contains("Direct single-agent reply."), "{txt}");
-
-    // Secret hygiene
-    assert!(!txt.contains("sk-proj-team-secret-456"), "raw key leaked: {txt}");
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
 #[test]
 fn crew_peek_ask_confirm_models_live_and_howto_terminals_with_fake_hc() {
@@ -791,192 +665,5 @@ printf '%s\n200\n' '{"data":[{"id":"subq-savant-1.4"},{"id":"subq-savant-latest"
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn custom_sub_team_live_effort_reset_and_all_off_single_call() {
-    let dir = std::env::temp_dir().join(format!("subq-subs-live-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
 
-    let call_log = dir.join("calls.log");
-    let fake_curl = dir.join("fake-curl-subs");
-    write_executable(
-        &fake_curl,
-        &format!(
-            r#"#!/bin/sh
-cat >/dev/null
-LOG="{}"
-BODY_FILE=""
-for arg in "$@"; do
-  case "$arg" in
-    @*) BODY_FILE="${{arg#@}}" ;;
-  esac
-done
 
-BODY=""
-if [ -n "$BODY_FILE" ] && [ -f "$BODY_FILE" ]; then
-  BODY=$(cat "$BODY_FILE")
-fi
-
-EFF="unknown"
-case "$BODY" in
-  *'"reasoning_effort":"max"'*) EFF="max" ;;
-  *'"reasoning_effort":"high"'*) EFF="high" ;;
-  *'"reasoning_effort":"low"'*) EFF="low" ;;
-esac
-
-case "$BODY" in
-  *"ORCHESTRATOR PLANNING MODE"*)
-    printf 'plan|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"[{{\"agent\":\"SUB-Q6.2-Vertex\",\"task\":\"Compare options.\"}},{{\"agent\":\"SUB-Q6.3-Savant\",\"task\":\"Check first principles.\"}}]"}}}}],"usage":{{"prompt_tokens":100,"completion_tokens":40,"total_tokens":140}}}}'
-    ;;
-  *"ORCHESTRATOR FINAL SYNTHESIS"*)
-    printf 'final|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"Final team answer."}}}}],"usage":{{"prompt_tokens":200,"completion_tokens":60,"total_tokens":260}}}}'
-    ;;
-  *"Assigned subtask for SUB-Q6.2-Vertex"*)
-    printf 'SUB-Q6.2-Vertex|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"source: SUB-Q6.2-Vertex\ntarget: SUB-Q6.4-Savant\nproblem: p\nevidence: e\nalternatives: a\nuncertainties: u\nrequested_action: next"}}}}],"usage":{{"prompt_tokens":120,"completion_tokens":50,"total_tokens":170}}}}'
-    ;;
-  *"Assigned subtask for SUB-Q6.3-Savant"*)
-    printf 'SUB-Q6.3-Savant|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"source: SUB-Q6.3-Savant\ntarget: SUB-Q6.4-Savant\nproblem: p\nevidence: e\nalternatives: a\nuncertainties: u\nrequested_action: audit"}}}}],"usage":{{"prompt_tokens":130,"completion_tokens":55,"total_tokens":185}}}}'
-    ;;
-  *"Assigned subtask for SUB-Q6.2-Zenith"*)
-    printf 'SUB-Q6.2-Zenith|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"source: SUB-Q6.2-Zenith\ntarget: SUB-Q6.4-Savant\nproblem: p\nevidence: e\nalternatives: a\nuncertainties: u\nrequested_action: done"}}}}],"usage":{{"prompt_tokens":140,"completion_tokens":50,"total_tokens":190}}}}'
-    ;;
-  *)
-    printf 'single|%s\n' "$EFF" >> "$LOG"
-    printf '%s\n200\n' '{{"choices":[{{"message":{{"content":"Single reply."}}}}],"usage":{{"prompt_tokens":60,"completion_tokens":20,"total_tokens":80}}}}'
-    ;;
-esac
-"#,
-            call_log.display()
-        ),
-    );
-
-    let mut repl = Command::new(env!("CARGO_BIN_EXE_subq"))
-        .env("HOME", &dir)
-        .env("NO_COLOR", "1")
-        .env("SUBQ_API_KEY", "sk-proj-subs-secret-111")
-        .env("SUBQ_CURL_BIN", &fake_curl)
-        .env_remove("SUBQ_FORCE_MOCK")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-
-    repl.stdin
-        .as_mut()
-        .unwrap()
-        .write_all(
-            b"/use SUB-Q6.4-Savant\n/sub 2 SUB-Q6.4-Savant\n/sub 2 SUB-Q6.3-Savant\n/sub-effort 2 max\n/sub 3 off\n/team\nplan it\n/team reset\n/team\n/sub 1 off\n/sub 2 off\n/sub 3 off\nsolo\n/exit\n",
-        )
-        .unwrap();
-
-    let out = repl.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let txt = stdout(&out);
-
-    assert!(
-        txt.contains("is the orchestrator; a sub-agent cannot use the same model"),
-        "{txt}"
-    );
-    assert!(
-        txt.contains("Orch 6.4-Savant(Max) · Subs 6.2-Vertex(M) 6.3-Savant(M) off"),
-        "{txt}"
-    );
-    assert!(
-        txt.contains("▸ SUB-Q6.3-Savant … working (sub-agent)"),
-        "{txt}"
-    );
-    assert!(
-        !txt.contains("▸ SUB-Q6.2-Zenith"),
-        "slot 3 is off and must not run: {txt}"
-    );
-    assert!(txt.contains("Team total (live): 4 steps"), "{txt}");
-    assert!(txt.contains("Team reset to MASTER"), "{txt}");
-    assert!(
-        txt.contains("Orch 6.4-Savant(Max) · Subs 6.2-Vertex(M) 6.2-Robust(M) 6.2-Zenith(M)"),
-        "{txt}"
-    );
-    assert!(
-        txt.contains("All sub-agents are Off — single orchestrator call."),
-        "{txt}"
-    );
-    assert!(txt.contains("Single reply."), "{txt}");
-    assert!(
-        !txt.contains("sk-proj-subs-secret-111"),
-        "raw key leaked: {txt}"
-    );
-
-    let logged: Vec<String> = std::fs::read_to_string(&call_log)
-        .unwrap()
-        .lines()
-        .map(str::to_string)
-        .collect();
-    assert_eq!(
-        logged,
-        vec![
-            "plan|max",
-            "SUB-Q6.2-Vertex|max",
-            "SUB-Q6.3-Savant|max",
-            "final|max",
-            "single|max",
-        ]
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn custom_sub_team_mock_mode_runs_selected_slots() {
-    let home = std::env::temp_dir().join(format!("subq-subs-mock-{}", std::process::id()));
-    let mut repl = Command::new(env!("CARGO_BIN_EXE_subq"))
-        .env("HOME", &home)
-        .env("NO_COLOR", "1")
-        .env("SUBQ_FORCE_MOCK", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    repl.stdin
-        .as_mut()
-        .unwrap()
-        .write_all(b"/use SUB-Q6.4-Zenith\n/sub 1 SUB-Q6.2-Robust\ngo\n/exit\n")
-        .unwrap();
-    let out = repl.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let txt = stdout(&out);
-    assert!(
-        txt.contains("▸ SUB-Q6.2-Robust … working (sub-agent (mock))"),
-        "{txt}"
-    );
-    assert!(txt.contains("SUB-Q6.1-Robust"), "{txt}");
-    assert!(txt.contains("Team total (mock)"), "{txt}");
-}
-
-#[test]
-fn sub_command_requires_64_orchestrator() {
-    let home = std::env::temp_dir().join(format!("subq-subs-non64-{}", std::process::id()));
-    let mut repl = Command::new(env!("CARGO_BIN_EXE_subq"))
-        .env("HOME", &home)
-        .env("NO_COLOR", "1")
-        .env("SUBQ_FORCE_MOCK", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    repl.stdin
-        .as_mut()
-        .unwrap()
-        .write_all(b"/use SUB-Q6.2-Zenith\n/sub 1 off\n/exit\n")
-        .unwrap();
-    let out = repl.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let txt = stdout(&out);
-    assert!(txt.contains("Select a 6.4 orchestrator first"), "{txt}");
-}

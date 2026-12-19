@@ -11,13 +11,12 @@ use std::process::{Command, Stdio};
 
 /// Short Environment block embedded into every agent's system prompt.
 pub const ENVIRONMENT_PROMPT_SECTION: &str = "\
-ENVIRONMENT (Savant-Harness crew & rules):\n\
-- Engine: Subquadratic OpenAI-compatible API (https://api.subq.ai/v1), main model subq-savant-1.4 (4M context, 128K max output, reasoning_effort low/high/max). Other account models include subq-savant-latest and subq-snap-1.1/1.2/1.3/latest/preview (check live with /models-live).\n\
-- Savant-Harness agents: the 12 core Work models (SUB-Q6.1-6.4), the 12 Chat profiles and the persona bots Robust, Vertex, Zenith, Savant, all running on subq-savant-1.4. Only 6.4 models orchestrate. Terminal addresses change per session; read them live with `hc ls`.
-\
-- Workspace paths: ~/Desktop/Savant-Harness/{konsol-app,cli,EN,EKIP} and ~/Desktop/SAVANT-12-AGENTS.md.\n\
-- Harness rules: read the full task and files first; never delete/move/overwrite without user approval (backup before editing); no installs/downloads without approval; never print or store API keys; no screenshots; verify files and tests before claiming done; watch terminals for blocked permission prompts.\n\
-- TERMINAL SAFETY: If terminal work is needed (such as `hc` commands, builds, or edits), only suggest the exact command to the user — never run or claim to have executed terminal commands yourself.";
+ENVIRONMENT (Savant-Harness):\n\
+- Engine: SubQ Savant 1.4 (4M context, 128K max output). You are one of 24 harness profiles on this single engine, not a separate model.\n\
+- One agent answers one message. You cannot call other agents; the user can switch agents in the same conversation.\n\
+- Never delete, move or overwrite files without the user's approval, install or download nothing without approval, and never print or store API keys.\n\
+- A task is done only when its real output or test shows it.\n\
+- Outside an approved /do task, suggest the exact command; never claim you ran it.";
 
 fn hc_bin() -> String {
     std::env::var("SUBQ_HC_BIN")

@@ -18,7 +18,8 @@ use std::process::ExitCode;
 mod agent;
 mod api;
 mod crew;
-mod team;
+mod models;
+mod snap;
 mod tui;
 
 include!(concat!(env!("OUT_DIR"), "/catalog_data.rs"));
@@ -309,17 +310,10 @@ pub fn format_cost(usd: f64, configured: bool) -> String {
 struct AgentInfo {
     thinking: &'static str,
     expertise: &'static str,
-    team: &'static [&'static str],
 }
 
 fn agent_info(p: &Profile) -> AgentInfo {
     let member = p.id.rsplit('-').next().unwrap_or("");
-    let team: &'static [&'static str] = match p.id.as_str() {
-        "SUB-Q6.4-Robust" => &["SUB-Q6.3-Vertex", "SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"],
-        "SUB-Q6.4-Zenith" => &["SUB-Q6.1-Savant", "SUB-Q6.1-Robust", "SUB-Q6.1-Vertex"],
-        "SUB-Q6.4-Savant" => &["SUB-Q6.2-Zenith", "SUB-Q6.2-Robust", "SUB-Q6.2-Vertex"],
-        _ => &[],
-    };
     let (thinking, expertise) = match (p.discipline, member) {
         ("6.4", "Robust") => ("Reflectical, Meta-Reasoning & Chaotic Systems Reasoning", "Chaotic systems management"),
         ("6.4", "Zenith") => ("Pragmatic & Crisis Reasoning", "Crisis management"),
@@ -334,7 +328,7 @@ fn agent_info(p: &Profile) -> AgentInfo {
         ("6.1", "Robust") => ("Semantic, Hypothetical & Empirical Reasoning", "Hidden assumptions and unexpected possibilities"),
         _ => ("Reverse Engineering & Systemic Exploration", "Technical structures, dependencies, failure points"),
     };
-    AgentInfo { thinking, expertise, team }
+    AgentInfo { thinking, expertise }
 }
 
 struct Bot {
@@ -342,14 +336,13 @@ struct Bot {
     tagline: &'static str,
     discipline: &'static str,
     context: &'static str,
-    team: &'static [&'static str],
 }
 
 const BOTS: [Bot; 4] = [
-    Bot { name: "Robust", tagline: "Chaotic Systems Orchestrator & Resilient Skeptic", discipline: "6.4", context: "4M", team: &["SUB-Q6.3-Vertex", "SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"] },
-    Bot { name: "Vertex", tagline: "Complex Systems Synthesizer & Structural Architect", discipline: "6.3", context: "3M", team: &["SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"] },
-    Bot { name: "Zenith", tagline: "Dialectical Decision Architect & Crisis Commander", discipline: "6.2", context: "2M", team: &["SUB-Q6.1-Savant", "SUB-Q6.1-Robust", "SUB-Q6.1-Vertex"] },
-    Bot { name: "Savant", tagline: "Evidence-Based Researcher & Resource/Risk Orchestrator", discipline: "6.1", context: "1M", team: &["SUB-Q6.2-Zenith", "SUB-Q6.2-Robust", "SUB-Q6.2-Vertex"] },
+    Bot { name: "Robust", tagline: "Chaotic Systems Thinker & Resilient Skeptic", discipline: "6.4", context: "4M" },
+    Bot { name: "Vertex", tagline: "Complex Systems Synthesizer & Structural Architect", discipline: "6.3", context: "3M" },
+    Bot { name: "Zenith", tagline: "Dialectical Decision Architect & Crisis Commander", discipline: "6.2", context: "2M" },
+    Bot { name: "Savant", tagline: "Evidence-Based Researcher & Resource/Risk Analyst", discipline: "6.1", context: "1M" },
 ];
 
 // ---------------------------------------------------------------- usage log
@@ -436,29 +429,6 @@ enum Command {
         #[command(subcommand)]
         action: Option<AgentsAction>,
     },
-    /// List the orchestrators (6.4 only), or show one with its sub-agents.
-    #[command(visible_alias = "orchestrators")]
-    Orchestrator {
-        /// Orchestrator name, e.g. SUB-Q6.4-Savant.
-        name: Option<String>,
-        /// Ask for a specific tier; non-6.4 tiers cannot orchestrate.
-        #[arg(long, value_parser = ["6.4", "6.3", "6.2", "6.1"])]
-        tier: Option<String>,
-        /// Machine-readable output.
-        #[arg(long)]
-        json: bool,
-    },
-    /// List the sub-agents (6.3 / 6.2 / 6.1) grouped by orchestrator, or show one.
-    Subagents {
-        /// Sub-agent name, e.g. SUB-Q6.2-Zenith.
-        name: Option<String>,
-        /// Only the team of one orchestrator, e.g. SUB-Q6.4-Robust.
-        #[arg(long)]
-        orchestrator: Option<String>,
-        /// Machine-readable output.
-        #[arg(long)]
-        json: bool,
-    },
     #[command(hide = true)]
     /// Chat through the harness-core mock chain. Without PROMPT, starts a REPL.
     Chat {
@@ -539,6 +509,8 @@ pub fn send_chat_or_mock(
     text: &str,
     prev_context_tokens: usize,
     pricing: &Pricing,
+    // Some: the live answer is handed over piece by piece as it arrives.
+    stream: Option<&mut dyn FnMut(&str)>,
 ) -> Result<(String, ReplyMetrics, bool), String> {
     let request = harness_core::MockRequest {
         model: &profile.id,
@@ -550,8 +522,37 @@ pub fn send_chat_or_mock(
 
     let t0 = std::time::Instant::now();
     if let Some((api_key, _source)) = api::resolve_api_key() {
-        let sys = api::profile_system_prompt(profile);
-        let res = api::chat_completion(&api_key, &sys, history, text, effort_api)?;
+        let mut sys = api::profile_system_prompt(profile);
+        // A Work Zenith may consult its Snap decision model.
+        let decision = snap::model_for(&profile.id).filter(|_| area == "work");
+        if let Some(model) = decision {
+            sys = format!("{sys}\n\n{}", snap::guide(model));
+        }
+        let mut silent = |_: &str| {};
+        let streaming = stream.is_some();
+        let show: &mut dyn FnMut(&str) = match stream {
+            Some(show) => show,
+            None => &mut silent,
+        };
+        let mut res = if !streaming {
+            api::chat_completion(&api_key, &sys, history, text, effort_api)?
+        } else if decision.is_some() {
+            let mut gate = snap::Gate::default();
+            api::chat_completion_stream(&api_key, &sys, history, text, effort_api, &mut |p| gate.push(p, show))?
+        } else {
+            api::chat_completion_stream(&api_key, &sys, history, text, effort_api, show)?
+        };
+        if let Some(model) = decision {
+            res = snap::answer(&api_key, model, history, text, res, &mut |turns, note, block| {
+                if !streaming {
+                    return api::chat_completion(&api_key, &sys, turns, note, effort_api);
+                }
+                if !block.is_empty() {
+                    show(&format!("{block}\n\n"));
+                }
+                api::chat_completion_stream(&api_key, &sys, turns, note, effort_api, show)
+            })?;
+        }
         let metrics = ReplyMetrics::from_live(&res.usage, t0.elapsed(), pricing);
         return Ok((res.content, metrics, true));
     }
@@ -561,7 +562,7 @@ pub fn send_chat_or_mock(
         effort: effort_label,
         text,
     };
-    let reply = harness_core::orchestrator::run_mock(request).map_err(str::to_owned)?;
+    let reply = harness_core::runner::run_mock(request).map_err(str::to_owned)?;
     let metrics = ReplyMetrics::measure(text, &reply, prev_context_tokens, t0.elapsed(), pricing);
     Ok((reply, metrics, false))
 }
@@ -805,8 +806,7 @@ fn cmd_agents_show(name: &str, json: bool) -> u8 {
                 "id": p.id, "area": "work", "tier": p.discipline, "group": p.group,
                 "context": p.context, "role": p.subtitle, "admiral": p.admiral,
                 "thinking": info.thinking, "expertise": info.expertise,
-                "defaultTeam": info.team, "engine": "subq-savant-1.4",
-                "orchestrator": p.discipline == "6.4"
+                "engine": "subq-savant-1.4"
             }));
             return EXIT_OK;
         }
@@ -817,18 +817,13 @@ fn cmd_agents_show(name: &str, json: bool) -> u8 {
         println!("  Thinking     : {}", info.thinking);
         println!("  Expertise    : {}", info.expertise);
         println!("  Engine       : subq-savant-1.4 (single real engine; this is a harness profile)");
-        if p.discipline == "6.4" {
-            println!("  Orchestrator : yes — default team: {}", info.team.join(", "));
-        } else {
-            println!("  Orchestrator : no — only 6.4 models can orchestrate");
-        }
         return EXIT_OK;
     }
     if let Some(b) = BOTS.iter().find(|b| b.name.eq_ignore_ascii_case(name)) {
         if json {
             print_json(&serde_json::json!({
                 "bot": b.name, "tagline": b.tagline, "primaryDiscipline": b.discipline,
-                "context": b.context, "defaultTeam": b.team, "engine": "subq-savant-1.4",
+                "context": b.context, "engine": "subq-savant-1.4",
                 "training": "not_started (Not measured)"
             }));
             return EXIT_OK;
@@ -836,7 +831,6 @@ fn cmd_agents_show(name: &str, json: bool) -> u8 {
         println!("{} (flagship bot)", b.name);
         println!("  Tagline      : {}", b.tagline);
         println!("  Primary tier : SUB-Q{} flagship  ·  context {}", b.discipline, b.context);
-        println!("  Default team : {}", b.team.join(", "));
         println!("  Engine       : subq-savant-1.4 (single real engine)");
         println!("  Training     : not_started — Not measured (no fabricated scores)");
         return EXIT_OK;
@@ -845,26 +839,6 @@ fn cmd_agents_show(name: &str, json: bool) -> u8 {
     EXIT_UNKNOWN
 }
 
-fn cmd_orchestrators(tier: Option<String>, json: bool) -> u8 {
-    if let Some(t) = &tier {
-        if t != "6.4" {
-            println!("Only 6.4 models can orchestrate.");
-            return EXIT_OK;
-        }
-    }
-    let list: Vec<Profile> = profiles("work").into_iter().filter(|p| p.discipline == "6.4").collect();
-    if json {
-        print_json(&list);
-        return EXIT_OK;
-    }
-    println!("Orchestrators (6.4 only):");
-    for p in &list {
-        let info = agent_info(p);
-        println!("  {}  ·  {}  ·  default team: {}", p.id, p.subtitle, info.team.join(", "));
-    }
-    println!("Note: 6.3 / 6.2 / 6.1 profiles cannot orchestrate. Only 6.4 models can orchestrate.");
-    EXIT_OK
-}
 
 fn cmd_chat(model: String, effort: String, prompt: Option<String>) -> u8 {
     let profile = match resolve_model("chat", &model) { Ok(p) => p, Err(c) => return c };
@@ -876,7 +850,7 @@ fn cmd_chat(model: String, effort: String, prompt: Option<String>) -> u8 {
                 return EXIT_RUNTIME;
             }
             let pricing = load_pricing();
-            match send_chat_or_mock("chat", &profile, label, reasoning, &[], &text, 0, &pricing) {
+            match send_chat_or_mock("chat", &profile, label, reasoning, &[], &text, 0, &pricing, None) {
                 Ok((reply, metrics, is_live)) => {
                     log_usage("chat", &profile.id, label, &metrics);
                     println!("{reply}");
@@ -945,7 +919,7 @@ fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) 
             println!("unknown command '{text}' — use /model, /effort, /usage, /exit");
             continue;
         }
-        match send_chat_or_mock("chat", &profile, label, reasoning, &chat_history, text, totals.context_tokens, &pricing) {
+        match send_chat_or_mock("chat", &profile, label, reasoning, &chat_history, text, totals.context_tokens, &pricing, None) {
             Ok((reply, metrics, is_live)) => {
                 if is_live {
                     chat_history.push(api::ChatMessage { role: "user".into(), content: text.to_string() });
@@ -973,7 +947,7 @@ fn cmd_work(model: String, effort: String, task: Option<String>) -> u8 {
         }
     };
     let pricing = load_pricing();
-    match send_chat_or_mock("work", &profile, label, reasoning, &[], &text, 0, &pricing) {
+    match send_chat_or_mock("work", &profile, label, reasoning, &[], &text, 0, &pricing, None) {
         Ok((reply, metrics, is_live)) => {
             log_usage("work", &profile.id, label, &metrics);
             println!("{reply}");
@@ -982,7 +956,7 @@ fn cmd_work(model: String, effort: String, task: Option<String>) -> u8 {
             if !is_live {
                 println!("Would run (mock plan — nothing is executed, no files are touched):");
                 println!("  1. Route task to {} (Effort {} -> reasoning_effort {})", profile.id, label, reasoning);
-                println!("  2. Orchestrate sub-steps; every file change or command would enter the approval queue");
+                println!("  2. Plan the steps; every file change or command would enter the approval queue");
                 println!("  3. [would execute] approved steps only, inside the project folder via Terminal Executor — DISABLED in mock");
                 println!("  4. [would verify] results against real terminal output via Verification Engine — skipped in mock");
             }
@@ -1131,47 +1105,6 @@ fn cmd_doctor(json: bool) -> u8 {
     EXIT_OK
 }
 
-fn cmd_subagents(orchestrator: Option<String>, json: bool) -> u8 {
-    let work = profiles("work");
-    let orchs: Vec<&Profile> = work.iter().filter(|p| p.discipline == "6.4").collect();
-    let chosen: Vec<&Profile> = match &orchestrator {
-        Some(o) => match orchs.iter().find(|p| p.id.eq_ignore_ascii_case(o)) {
-            Some(p) => vec![*p],
-            None => {
-                if work.iter().any(|p| p.id.eq_ignore_ascii_case(o)) {
-                    eprintln!("error: {o} cannot orchestrate. Only 6.4 models can orchestrate.");
-                } else {
-                    eprintln!("error: unknown orchestrator '{o}'. Run `subq orchestrator`.");
-                }
-                return EXIT_UNKNOWN;
-            }
-        },
-        None => orchs,
-    };
-    if json {
-        let v: Vec<serde_json::Value> = chosen.iter().map(|o| {
-            let team: Vec<serde_json::Value> = agent_info(o).team.iter().filter_map(|id| work.iter().find(|p| p.id == *id)).map(|p| {
-                let a = agent_info(p);
-                serde_json::json!({"id": p.id, "tier": p.discipline, "context": p.context, "role": p.subtitle, "thinking": a.thinking, "expertise": a.expertise})
-            }).collect();
-            serde_json::json!({"orchestrator": o.id, "subagents": team})
-        }).collect();
-        print_json(&v);
-        return EXIT_OK;
-    }
-    for o in chosen {
-        println!("{}  ·  {}", o.id, agent_info(o).expertise);
-        for id in agent_info(o).team {
-            if let Some(p) = work.iter().find(|p| p.id == *id) {
-                let a = agent_info(p);
-                println!("  └ {:<16} {}  ·  {}", p.id, p.context, a.expertise);
-            }
-        }
-        println!();
-    }
-    println!("Sub-agents run only when the orchestrator calls them. Engine not connected (mock).");
-    EXIT_OK
-}
 
 // ---------------------------------------------------------------- interactive shell (REPL)
 
@@ -1207,8 +1140,6 @@ impl TermStyle {
 enum ShellView {
     Home,
     Models,
-    Orchestrator,
-    Subagents,
 }
 
 fn print_shell_banner(st: &TermStyle) {
@@ -1218,15 +1149,10 @@ fn print_shell_banner(st: &TermStyle) {
     println!("  │ {} │  {} {}", st.bold("Q"), st.bold("Savant-Harness CLI"), st.dim(&format!("v{ver}")));
     println!("  └───┘  {}", st.dim(engine_status_text()));
     println!();
-    println!(
-        "  {} Models (12 AI models)   {} Orchestrator (6.4 only)   {} Subagents",
-        st.bold("[1]"),
-        st.bold("[2]"),
-        st.bold("[3]")
-    );
+    println!("  {} Models (12 AI models)", st.bold("[1]"));
     println!(
         "  {}",
-        st.dim("Commands: /connect  /status  /models  /models-live  /orchestrator  /subagents  /sub  /team  /crew  /peek  /ask  /howto  /help  /exit")
+        st.dim("Commands: /connect  /status  /models  /models-live  /crew  /peek  /ask  /howto  /help  /exit")
     );
     println!();
 }
@@ -1238,15 +1164,9 @@ fn print_shell_help(st: &TermStyle) {
     println!("  /status                      Show connection state, masked key, and models");
     println!("  1 | /models                  Numbered list of the 12 Work AI models");
     println!("  /models-live                 Query GET /v1/models for live SubQ account models");
-    println!("  2 | /orchestrator [model]    List the three 6.4 orchestrators (or select one)");
-    println!("  3 | /subagents               List 6.3 / 6.2 / 6.1 sub-agents grouped by orchestrator");
-    println!("  /sub [1|2|3 <model|off>]     Show or set a sub-agent slot (12 models or off)");
-    println!("  /sub-effort <1|2|3> <level>  Set sub-agent slot effort (low | high | max)");
-    println!("  /team [on|off|reset]         Toggle 6.4 team orchestration or reset to MASTER team");
     println!("  /crew                        List live herdr terminals via `hc ls`");
     println!("  /peek <terminal>             Read last 40 lines of a terminal via `hc read --lines 40`");
     println!("  /ask <terminal> <message>    Send a message via `hc send` (requires [y/N] confirmation)");
-    println!("  /howto agents                Learn how orchestrators, sub-agents, and limits work");
     println!("  /howto terminals             Learn how herdr terminals (`hc`) and crew safety work");
     println!("  /use <model|1-12>            Switch active model");
     println!("  /effort <low|high|max>       Set reasoning effort (default: High; legacy light/medium accepted)");
@@ -1254,15 +1174,9 @@ fn print_shell_help(st: &TermStyle) {
     println!("  /usage                       Show session token, duration, and cost totals");
     println!("  /help                        Show this command list");
     println!("  /exit                        Quit Savant-Harness CLI");
-    println!("  {}", st.dim("Type plain text to chat (6.4 runs live sub-agent team when /team on; 6.3/6.2/6.1 single call)."));
+    println!("  {}", st.dim("Type plain text to chat with the active model."));
 }
 
-fn print_howto_agents(st: &TermStyle) {
-    println!("{}", st.bold("How Sub-Agents & 6.4 Orchestration Work:"));
-    for line in team::howto_agents_lines() {
-        println!("  {line}");
-    }
-}
 
 fn print_howto_terminals(st: &TermStyle) {
     println!("{}", st.bold("How Crew & Terminals (hc) Work:"));
@@ -1292,49 +1206,19 @@ fn print_shell_models(work: &[Profile], active_id: &str, st: &TermStyle) {
     println!("{}", st.bold("12 AI Models (Work · subq-savant-1.4):"));
     for (i, p) in work.iter().enumerate() {
         let mark = if p.id == active_id { "*" } else { " " };
-        let orch = if p.discipline == "6.4" { "orchestrator" } else { "sub-agent" };
+        let note = models::trait_line(p);
         println!(
             "  {mark} {:>2}. {:<17} {}  ·  {}",
             i + 1,
             p.id,
             p.context,
-            st.dim(orch)
+            st.dim(&note)
         );
     }
     println!("{}", st.dim("Select by number (1-12) or /use <model>."));
 }
 
-fn print_shell_orchestrators(work: &[Profile], active_id: &str, st: &TermStyle) {
-    println!("{}", st.bold("Orchestrators (6.4 only):"));
-    let orchs: Vec<&Profile> = work.iter().filter(|p| p.discipline == "6.4").collect();
-    for (i, p) in orchs.iter().enumerate() {
-        let mark = if p.id == active_id { "*" } else { " " };
-        let info = agent_info(p);
-        println!("  {mark} {}. {}  ·  {}", i + 1, st.bold(&p.id), info.expertise);
-        println!("       team: {}", info.team.join(", "));
-    }
-    println!("{}", st.dim("Only 6.4 models can orchestrate. Select 1-3 or /use <model>."));
-}
 
-fn print_shell_subagents(work: &[Profile], st: &TermStyle) -> Vec<String> {
-    println!("{}", st.bold("Subagents (grouped by 6.4 orchestrator):"));
-    let mut order = Vec::with_capacity(9);
-    let mut idx = 1usize;
-    for o in work.iter().filter(|p| p.discipline == "6.4") {
-        let o_info = agent_info(o);
-        println!("  {}  ·  {}", st.bold(&o.id), st.dim(o_info.expertise));
-        for id in o_info.team {
-            if let Some(p) = work.iter().find(|x| x.id == *id) {
-                let info = agent_info(p);
-                println!("    {idx}. {:<17} {}  ·  {}", p.id, p.context, info.expertise);
-                order.push(p.id.clone());
-                idx += 1;
-            }
-        }
-    }
-    println!("{}", st.dim("Select 1-9 to inspect/use a sub-agent, or /info <model>."));
-    order
-}
 
 fn print_shell_info(p: &Profile, st: &TermStyle) {
     let info = agent_info(p);
@@ -1344,55 +1228,9 @@ fn print_shell_info(p: &Profile, st: &TermStyle) {
     println!("  Role         : {}{}", p.subtitle, if p.admiral { " (admiral)" } else { "" });
     println!("  Thinking     : {}", info.thinking);
     println!("  Expertise    : {}", info.expertise);
-    if p.discipline == "6.4" {
-        println!("  Orchestrator : yes — default team: {}", info.team.join(", "));
-    } else {
-        println!("  Orchestrator : no — Only 6.4 models can orchestrate");
-    }
     println!("  Engine       : {}", engine_status_text());
 }
 
-fn print_delegation_trace(p: &Profile, st: &TermStyle, live: bool) {
-    if p.discipline != "6.4" {
-        if live {
-            println!(
-                "{}",
-                st.dim("Note: Only 6.4 models can orchestrate — direct single call (no delegation).")
-            );
-        } else {
-            println!(
-                "{}",
-                st.dim("Note: Only 6.4 models can orchestrate — direct mock reply (no sub-agent delegation).")
-            );
-        }
-        return;
-    }
-    if live {
-        println!(
-            "{}",
-            st.dim("Delegation trace · live multi-agent team (subq-savant-1.4):")
-        );
-    } else {
-        println!("{}", st.dim("Delegation trace (mock · engine not connected):"));
-    }
-    match p.id.as_str() {
-        "SUB-Q6.4-Savant" => {
-            println!("  1. SUB-Q6.4-Savant -> surface problem, resources, and gaps");
-            println!("  2. SUB-Q6.2-Vertex -> compare impacts, costs, and risks");
-            println!("  3. SUB-Q6.2-Robust -> probe uncertainties and future risks");
-            println!("  4. SUB-Q6.2-Zenith -> form justified solution decision");
-            println!("  5. SUB-Q6.4-Savant -> audit evidence and resource sufficiency");
-            println!("  6. [handoff if needed] -> SUB-Q6.4-Robust or SUB-Q6.4-Zenith");
-        }
-        "SUB-Q6.4-Robust" => {
-            println!("  SUB-Q6.4-Robust -> SUB-Q6.3-Vertex -> SUB-Q6.3-Zenith -> SUB-Q6.3-Savant");
-        }
-        "SUB-Q6.4-Zenith" => {
-            println!("  SUB-Q6.4-Zenith -> SUB-Q6.1-Savant -> SUB-Q6.1-Robust -> SUB-Q6.1-Vertex");
-        }
-        _ => {}
-    }
-}
 
 fn resolve_work_model_arg<'a>(work: &'a [Profile], arg: &str) -> Option<&'a Profile> {
     let trimmed = arg.trim();
@@ -1443,17 +1281,12 @@ enum ReadOutcome {
     Eof,
 }
 
-const SHELL_COMMANDS: [&str; 21] = [
+const SHELL_COMMANDS: [&str; 16] = [
     "/connect",
     "/disconnect",
     "/status",
     "/models",
     "/models-live",
-    "/orchestrator",
-    "/subagents",
-    "/sub",
-    "/sub-effort",
-    "/team",
     "/crew",
     "/peek",
     "/ask",
@@ -1491,15 +1324,6 @@ fn complete_input(buf: &mut Vec<char>, cursor: &mut usize, work: &[Profile]) -> 
                 matches.push(p.id.clone());
             }
         }
-    } else if let Some(rest) = text.strip_prefix("/orchestrator ") {
-        lead = "/orchestrator ".to_string();
-        prefix_to_replace = rest;
-        let q = rest.to_ascii_lowercase();
-        for p in work.iter().filter(|p| p.discipline == "6.4") {
-            if p.id.to_ascii_lowercase().starts_with(&q) {
-                matches.push(p.id.clone());
-            }
-        }
     } else if let Some(rest) = text.strip_prefix("/effort ") {
         lead = "/effort ".to_string();
         prefix_to_replace = rest;
@@ -1509,20 +1333,11 @@ fn complete_input(buf: &mut Vec<char>, cursor: &mut usize, work: &[Profile]) -> 
                 matches.push(e.to_string());
             }
         }
-    } else if let Some(rest) = text.strip_prefix("/team ") {
-        lead = "/team ".to_string();
-        prefix_to_replace = rest;
-        let q = rest.to_ascii_lowercase();
-        for opt in ["on", "off", "reset"] {
-            if opt.starts_with(&q) {
-                matches.push(opt.to_string());
-            }
-        }
     } else if let Some(rest) = text.strip_prefix("/howto ") {
         lead = "/howto ".to_string();
         prefix_to_replace = rest;
         let q = rest.to_ascii_lowercase();
-        for topic in ["agents", "terminals"] {
+        for topic in ["terminals"] {
             if topic.starts_with(&q) {
                 matches.push(topic.to_string());
             }
@@ -1834,10 +1649,7 @@ fn interactive_shell() -> u8 {
     let mut active = work[0].clone(); // SUB-Q6.4-Robust
     let mut eff_label: &'static str = "Max";
     let mut eff_api: &'static str = "max";
-    let mut team_enabled: bool = true;
-    let mut sub_team = team::SubTeam::master(&active.id);
     let mut view = ShellView::Home;
-    let mut subagent_order: Vec<String> = Vec::new();
     let mut history: Vec<String> = Vec::new();
     let mut chat_history: Vec<api::ChatMessage> = Vec::new();
 
@@ -1861,7 +1673,6 @@ fn interactive_shell() -> u8 {
             }
         };
         let text = line.trim();
-        sub_team.retarget(&active.id);
         if text.is_empty() {
             continue;
         }
@@ -1888,12 +1699,7 @@ fn interactive_shell() -> u8 {
             view = ShellView::Home;
             continue;
         }
-        if text == "/howto" || text == "/howto agents" {
-            print_howto_agents(&st);
-            view = ShellView::Home;
-            continue;
-        }
-        if text == "/howto terminals" {
+        if text == "/howto" || text == "/howto terminals" {
             print_howto_terminals(&st);
             view = ShellView::Home;
             continue;
@@ -1965,143 +1771,9 @@ fn interactive_shell() -> u8 {
             }
             continue;
         }
-        if text == "/subagents" {
-            subagent_order = print_shell_subagents(&work, &st);
-            view = ShellView::Subagents;
-            continue;
-        }
-        if text == "/sub-effort" {
-            println!("Usage: /sub-effort <1|2|3> <low|high|max>");
-            continue;
-        }
-        if let Some(rest) = text.strip_prefix("/sub-effort ") {
-            if active.discipline != "6.4" {
-                println!("Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).");
-                continue;
-            }
-            let Some((slot_str, lvl)) = rest.trim().split_once(char::is_whitespace) else {
-                println!("Usage: /sub-effort <1|2|3> <low|high|max>");
-                continue;
-            };
-            let slot = slot_str.trim().parse::<usize>().unwrap_or(0);
-            match sub_team.set_effort(slot, lvl.trim()) {
-                Ok(msg) => {
-                    println!("{msg}");
-                    println!("  {}", sub_team.status_summary(eff_label));
-                }
-                Err(e) => println!("error: {e}"),
-            }
-            continue;
-        }
-        if text == "/sub" {
-            if active.discipline != "6.4" {
-                println!("Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).");
-                continue;
-            }
-            println!("Sub-agents for {}:", st.bold(&sub_team.orchestrator));
-            for (i, s) in sub_team.slots.iter().enumerate() {
-                match &s.model {
-                    Some(m) => println!("  {}. {:<17} {}", i + 1, m, s.eff_label),
-                    None => println!("  {}. Off", i + 1),
-                }
-            }
-            println!("  {}", sub_team.status_summary(eff_label));
-            continue;
-        }
-        if let Some(rest) = text.strip_prefix("/sub ") {
-            if active.discipline != "6.4" {
-                println!("Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).");
-                continue;
-            }
-            let Some((slot_str, val)) = rest.trim().split_once(char::is_whitespace) else {
-                println!("Usage: /sub <1|2|3> <model|off>");
-                continue;
-            };
-            let slot = slot_str.trim().parse::<usize>().unwrap_or(0);
-            match sub_team.set_model(slot, val.trim(), &work) {
-                Ok(msg) => {
-                    println!("{msg}");
-                    println!("  {}", sub_team.status_summary(eff_label));
-                }
-                Err(e) => println!("error: {e}"),
-            }
-            continue;
-        }
-        if text == "/team" {
-            let state_str = if team_enabled { "on" } else { "off" };
-            let seq = team::orchestrator_sequence(&active.id);
-            println!("Team orchestration: {} (active model: {})", st.bold(state_str), active.id);
-            if !seq.is_empty() {
-                println!("  Team order: {}", seq.join(" -> "));
-                println!("  {}", sub_team.status_summary(eff_label));
-            } else {
-                println!("  Note: Only 6.4 models can orchestrate.");
-                println!("  {}", team::single_summary(&active.id, eff_label));
-            }
-            continue;
-        }
-        if let Some(arg) = text.strip_prefix("/team ") {
-            match arg.trim().to_ascii_lowercase().as_str() {
-                "on" => {
-                    team_enabled = true;
-                    println!("Team orchestration -> {}", st.bold("on"));
-                }
-                "off" => {
-                    team_enabled = false;
-                    println!("Team orchestration -> {} (single call mode)", st.bold("off"));
-                }
-                "reset" => {
-                    if active.discipline != "6.4" {
-                        println!("Select a 6.4 orchestrator first (Only 6.4 models can orchestrate).");
-                    } else {
-                        sub_team.reset();
-                        println!(
-                            "Team reset to MASTER · {}",
-                            sub_team.status_summary(eff_label)
-                        );
-                    }
-                }
-                _ => println!(
-                    "Unknown option '{}' (expected /team on | /team off | /team reset).",
-                    arg.trim()
-                ),
-            }
-            continue;
-        }
         if text == "/models" {
             print_shell_models(&work, &active.id, &st);
             view = ShellView::Models;
-            continue;
-        }
-        if text == "/orchestrator" || text == "/orchestrators" {
-            print_shell_orchestrators(&work, &active.id, &st);
-            view = ShellView::Orchestrator;
-            continue;
-        }
-        if let Some(arg) = text.strip_prefix("/orchestrator ").or_else(|| text.strip_prefix("/orchestrators ")) {
-            let orchs: Vec<&Profile> = work.iter().filter(|p| p.discipline == "6.4").collect();
-            let chosen = arg
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .and_then(|n| if n >= 1 && n <= orchs.len() { Some(orchs[n - 1]) } else { None })
-                .or_else(|| orchs.iter().copied().find(|p| p.id.eq_ignore_ascii_case(arg.trim())));
-            match chosen {
-                Some(p) => {
-                    active = p.clone();
-                    let info = agent_info(&active);
-                    println!("Active orchestrator -> {} ({})", st.bold(&active.id), info.expertise);
-                    println!("  Default sub-agent team: {}", info.team.join(", "));
-                    view = ShellView::Home;
-                }
-                None => {
-                    if resolve_work_model_arg(&work, arg).is_some() {
-                        println!("Only 6.4 models can orchestrate.");
-                    } else {
-                        println!("Unknown orchestrator '{}'. Use /orchestrator to list the three 6.4 orchestrators.", arg.trim());
-                    }
-                }
-            }
             continue;
         }
         if let Some(arg) = text.strip_prefix("/use ") {
@@ -2109,11 +1781,6 @@ fn interactive_shell() -> u8 {
                 Some(p) => {
                     active = p.clone();
                     println!("Active model -> {} ({} · Effort {})", st.bold(&active.id), active.context, eff_label);
-                    if active.discipline == "6.4" {
-                        println!("  Default sub-agent team: {}", agent_info(&active).team.join(", "));
-                    } else {
-                        println!("  Note: Only 6.4 models can orchestrate.");
-                    }
                     view = ShellView::Home;
                 }
                 None => {
@@ -2162,158 +1829,48 @@ fn interactive_shell() -> u8 {
                         view = ShellView::Models;
                         continue;
                     }
-                    2 => {
-                        print_shell_orchestrators(&work, &active.id, &st);
-                        view = ShellView::Orchestrator;
-                        continue;
-                    }
-                    3 => {
-                        subagent_order = print_shell_subagents(&work, &st);
-                        view = ShellView::Subagents;
-                        continue;
-                    }
                     _ => {}
                 },
                 ShellView::Models => {
                     if num >= 1 && num <= work.len() {
                         active = work[num - 1].clone();
                         println!("Active model -> {} ({} · Effort {})", st.bold(&active.id), active.context, eff_label);
-                        if active.discipline == "6.4" {
-                            println!("  Default sub-agent team: {}", agent_info(&active).team.join(", "));
-                        } else {
-                            println!("  Note: Only 6.4 models can orchestrate.");
-                        }
                         view = ShellView::Home;
                         continue;
-                    }
-                }
-                ShellView::Orchestrator => {
-                    let orchs: Vec<&Profile> = work.iter().filter(|p| p.discipline == "6.4").collect();
-                    if num >= 1 && num <= orchs.len() {
-                        active = orchs[num - 1].clone();
-                        let info = agent_info(&active);
-                        println!("Active orchestrator -> {} ({})", st.bold(&active.id), info.expertise);
-                        println!("  Default sub-agent team: {}", info.team.join(", "));
-                        view = ShellView::Home;
-                        continue;
-                    }
-                }
-                ShellView::Subagents => {
-                    if num >= 1 && num <= subagent_order.len() {
-                        if let Some(p) = work.iter().find(|x| x.id == subagent_order[num - 1]) {
-                            active = p.clone();
-                            println!("Active model -> {} ({} · Effort {})", st.bold(&active.id), active.context, eff_label);
-                            println!("  Note: Only 6.4 models can orchestrate.");
-                            view = ShellView::Home;
-                            continue;
-                        }
                     }
                 }
             }
         }
 
-        // Plain text -> 6.4 multi-agent orchestration when /team on, else direct single call
-        sub_team.retarget(&active.id);
-        let live = engine_live();
-        let active_subs = sub_team.active();
-        if active.discipline == "6.4" && team_enabled && !active_subs.is_empty() {
-            if sub_team.is_master() {
-                print_delegation_trace(&active, &st, live);
-            } else {
-                println!("{}", st.dim(&format!("Team: {}", sub_team.status_summary(eff_label))));
-            }
-            let run = team::run_orchestrated_team(
-                &active,
-                &work,
-                eff_label,
-                eff_api,
-                &active_subs,
-                &chat_history,
-                text,
-                totals.context_tokens,
-                &pricing,
-                |ev| match ev {
-                    team::StepEvent::Started { agent, phase } => {
-                        println!("▸ {agent} … working ({phase})");
-                        let _ = std::io::stdout().flush();
-                    }
-                    team::StepEvent::Finished {
-                        agent,
-                        phase,
-                        duration_ms,
-                        total_tokens,
-                        is_mock,
-                    } => {
-                        let secs = (duration_ms as f64) / 1000.0;
-                        let tag = if is_mock { " · mock" } else { "" };
-                        println!(
-                            "  ✓ {agent} ({phase}) · {secs:.2} s · {total_tokens} tok{tag}"
-                        );
-                    }
-                    team::StepEvent::Failed {
-                        agent,
-                        phase,
-                        duration_ms,
-                        error,
-                    } => {
-                        let secs = (duration_ms as f64) / 1000.0;
-                        println!("  ✗ {agent} ({phase}) · failed ({secs:.2} s): {error}");
-                    }
-                },
-            );
-            if run.is_live {
-                chat_history.push(api::ChatMessage {
-                    role: "user".into(),
-                    content: text.to_string(),
-                });
-                chat_history.push(api::ChatMessage {
-                    role: "assistant".into(),
-                    content: run.final_reply.clone(),
-                });
-            }
-            totals.record(&run.aggregate_metrics);
-            log_usage("repl-team", &active.id, eff_label, &run.aggregate_metrics);
-            println!("{}", run.final_reply);
-            println!("{}", st.dim(&run.summary_line()));
-        } else {
-            if active.discipline == "6.4" && team_enabled && active_subs.is_empty() {
-                println!("{}", st.dim("All sub-agents are Off — single orchestrator call."));
-            } else if active.discipline == "6.4" && !team_enabled {
-                println!(
-                    "{}",
-                    st.dim("Team orchestration is OFF (/team on to enable) — single call.")
-                );
-            } else {
-                print_delegation_trace(&active, &st, live);
-            }
-            match send_chat_or_mock(
-                "work",
-                &active,
-                eff_label,
-                eff_api,
-                &chat_history,
-                text,
-                totals.context_tokens,
-                &pricing,
-            ) {
-                Ok((reply, metrics, is_live)) => {
-                    if is_live {
-                        chat_history.push(api::ChatMessage {
-                            role: "user".into(),
-                            content: text.to_string(),
-                        });
-                        chat_history.push(api::ChatMessage {
-                            role: "assistant".into(),
-                            content: reply.clone(),
-                        });
-                    }
-                    totals.record(&metrics);
-                    log_usage("repl", &active.id, eff_label, &metrics);
-                    println!("{reply}");
-                    println!("{}", st.dim(&metrics.format_line()));
+        // Plain text -> one call to the active model
+        match send_chat_or_mock(
+            "work",
+            &active,
+            eff_label,
+            eff_api,
+            &chat_history,
+            text,
+            totals.context_tokens,
+            &pricing,
+            None,
+        ) {
+            Ok((reply, metrics, is_live)) => {
+                if is_live {
+                    chat_history.push(api::ChatMessage {
+                        role: "user".into(),
+                        content: text.to_string(),
+                    });
+                    chat_history.push(api::ChatMessage {
+                        role: "assistant".into(),
+                        content: reply.clone(),
+                    });
                 }
-                Err(e) => println!("error: {e}"),
+                totals.record(&metrics);
+                log_usage("repl", &active.id, eff_label, &metrics);
+                println!("{reply}");
+                println!("{}", st.dim(&metrics.format_line()));
             }
+            Err(e) => println!("error: {e}"),
         }
     }
 
@@ -2329,10 +1886,6 @@ fn main() -> ExitCode {
         Some(Command::Status { json }) => cmd_status(json),
         Some(Command::Models { area, details, json }) => cmd_models(Some(area.unwrap_or_else(|| "work".into())), details, json),
         Some(Command::Agents { tier, json, action }) => cmd_agents(tier, json, action),
-        Some(Command::Orchestrator { name: Some(n), json, .. }) => cmd_agents_show(&n, json),
-        Some(Command::Orchestrator { name: None, tier, json }) => cmd_orchestrators(tier, json),
-        Some(Command::Subagents { name: Some(n), json, .. }) => cmd_agents_show(&n, json),
-        Some(Command::Subagents { name: None, orchestrator, json }) => cmd_subagents(orchestrator, json),
         Some(Command::Chat { model, effort, prompt }) => cmd_chat(model, effort, prompt),
         Some(Command::Work { model, effort, task }) => cmd_work(model, effort, task),
         Some(Command::Usage { json }) => cmd_usage(json),
@@ -2369,11 +1922,6 @@ mod editor_tests {
         assert!(rem.is_empty());
         assert_eq!(buf.iter().collect::<String>(), "/use SUB-Q6.4-Savant");
 
-        let mut buf: Vec<char> = "/orchestrator SUB-Q6.3".chars().collect();
-        let mut cursor = buf.len();
-        let rem = complete_input(&mut buf, &mut cursor, &work);
-        assert!(rem.is_empty());
-        assert_eq!(buf.iter().collect::<String>(), "/orchestrator SUB-Q6.3");
     }
 
     #[test]

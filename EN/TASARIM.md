@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 # Savant-Harness — Application Design (M1: Empty Console)
 
 Author: Savant-Harness · December 18, 2026 · Implementation follows this specification. Nothing outside this document is added; if a gap or contradiction is spotted, ask the project owner before writing code.

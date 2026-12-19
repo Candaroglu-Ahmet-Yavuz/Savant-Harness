@@ -1,14 +1,10 @@
 <script lang="ts">
   import {
-    ORCHESTRATOR_LOCK_MESSAGE,
-    assertCanOrchestrate,
     compileAgentSystemPrompt,
     generateAgentMockReply,
     loadAgentCatalog,
-    loadSelectedOrchestratorId,
     resetAgentRecord,
     saveAgentCatalog,
-    saveSelectedOrchestratorId,
     type AgentLessonStatus,
     type AgentMemoryScope,
     type AgentRecord,
@@ -18,7 +14,7 @@
   import { consoleState, estimateTokens } from "../lib/store.svelte";
   import { AGENT_HOW_IT_WORKS } from "../lib/agent-howto";
 
-  type TopTab = "orchestrator" | "subagents" | "bots" | "all";
+  type TopTab = "subagents" | "bots" | "all";
   type DetailTab =
     | "how" | "character"
     | "rules"
@@ -30,14 +26,12 @@
 
   const initialCatalog = loadAgentCatalog();
   let catalog: AgentRecord[] = $state(initialCatalog);
-  let activeTopTab: TopTab = $state("orchestrator");
-  let activeOrchestratorId: string = $state(loadSelectedOrchestratorId(initialCatalog));
+  let activeTopTab: TopTab = $state("subagents");
   let selectedAgentId: string | null = $state(null);
   let activeDetailTab: DetailTab = $state("character");
-  let lockNotice = $state("");
 
   // All models table state
-  type SortKey = "displayName" | "tier" | "area" | "contextBudget" | "canOrchestrate" | "effortDefault";
+  type SortKey = "displayName" | "tier" | "area" | "contextBudget" | "effortDefault";
   let tableSearch = $state("");
   let sortKey: SortKey = $state("tier");
   let sortDir: 1 | -1 = $state(-1);
@@ -68,24 +62,7 @@
   const fmt = (n: number) => nf.format(n);
 
   const allProfiles = $derived(catalog.filter((a) => a.kind === "profile"));
-  const eligibleOrchestrators = $derived(allProfiles.filter((a) => a.canOrchestrate));
-  const lockedProfiles = $derived(allProfiles.filter((a) => !a.canOrchestrate));
   const coreBots = $derived(catalog.filter((a) => a.kind === "bot"));
-  const orchestratorController = $derived(catalog.find((a) => a.kind === "orchestrator") ?? null);
-
-  const activeOrchestrator = $derived(
-    eligibleOrchestrators.find((a) => a.id === activeOrchestratorId) ??
-      eligibleOrchestrators[0] ??
-      null,
-  );
-
-  const delegatedSubagents = $derived.by(() => {
-    if (!activeOrchestrator) return [] as AgentRecord[];
-    return activeOrchestrator.delegatesTo
-      .map((id) => catalog.find((a) => a.id === id))
-      .filter((a): a is AgentRecord => Boolean(a));
-  });
-
   const subagentsByTier = $derived.by(() =>
     DISCIPLINE_ORDER.map((tier: DisciplineVersion) => ({
       tier,
@@ -129,17 +106,6 @@
       selectedAgent.systemPromptPreview = compileAgentSystemPrompt(selectedAgent);
     }
     saveAgentCatalog(catalog);
-  }
-
-  function pickOrchestrator(agent: AgentRecord): void {
-    const check = assertCanOrchestrate(agent);
-    if (!check.ok) {
-      lockNotice = check.reason;
-      return;
-    }
-    lockNotice = "";
-    activeOrchestratorId = agent.id;
-    saveSelectedOrchestratorId(agent);
   }
 
   function openDetail(id: string, tab: DetailTab = "character"): void {
@@ -308,7 +274,6 @@
   }
 
   const TOP_TABS: { id: TopTab; label: string }[] = [
-    { id: "orchestrator", label: "Orchestrator" },
     { id: "subagents", label: "Subagents" },
     { id: "bots", label: "Bots" },
     { id: "all", label: "All models" },
@@ -347,11 +312,6 @@
             <span class="pill">{selectedAgent.tier} · {selectedAgent.discipline}</span>
             <span class="pill">{selectedAgent.systemLayer}</span>
             <span class="pill mono">{fmt(selectedAgent.contextBudget)}</span>
-            {#if selectedAgent.canOrchestrate}
-              <span class="pill ok">Can orchestrate (6.4)</span>
-            {:else}
-              <span class="pill">{ORCHESTRATOR_LOCK_MESSAGE}</span>
-            {/if}
           </div>
           <p class="hero-sub">{selectedAgent.functionalResponsibility}</p>
           <p class="hero-meta">
@@ -420,27 +380,11 @@
           </section>
 
           <section class="card">
-            <h2>Architecture & Delegation</h2>
+            <h2>Architecture</h2>
             <dl class="kv-list">
               <div><dt>Thinking capability</dt><dd>{selectedAgent.thinkingCapability}</dd></div>
               <div><dt>Engine</dt><dd class="mono">subq-savant-1.4 (max output 128,000)</dd></div>
               <div><dt>Source citation</dt><dd class="mono">{selectedAgent.sourceRef}</dd></div>
-              <div>
-                <dt>Delegates to</dt>
-                <dd>
-                  {#if selectedAgent.delegatesTo.length === 0}
-                    None (returns structured 7-field handoff)
-                  {:else}
-                    <div class="chip-row">
-                      {#each selectedAgent.delegatesTo as targetId (targetId)}
-                        <button type="button" class="pill-btn mono" onclick={() => openDetail(targetId)}>
-                          {targetId}
-                        </button>
-                      {/each}
-                    </div>
-                  {/if}
-                </dd>
-              </div>
               <div><dt>Handoff evidence rule</dt><dd>{selectedAgent.handoffEvidence}</dd></div>
             </dl>
           </section>
@@ -663,8 +607,8 @@
           alt=""
         />
         <div>
-          <h1>Agents & Orchestration</h1>
-          <p>24 model profiles, 4 core bots, and the 6.4 Orchestrator on <code class="mono">subq-savant-1.4</code>.</p>
+          <h1>Agents</h1>
+          <p>24 model profiles and 4 core bots on <code class="mono">subq-savant-1.4</code>.</p>
         </div>
       </header>
 
@@ -683,76 +627,7 @@
         {/each}
       </div>
 
-      {#if activeTopTab === "orchestrator"}
-        <section class="card">
-          <div class="card-top">
-            <div>
-              <h2>Active Orchestrator (6.4 Only)</h2>
-              <p class="muted-note">{ORCHESTRATOR_LOCK_MESSAGE}. Select any 6.4 profile to inspect its delegated subagents.</p>
-            </div>
-            {#if orchestratorController}
-              <button type="button" class="btn-ghost" onclick={() => openDetail(orchestratorController.id)}>
-                Orchestrator rules
-              </button>
-            {/if}
-          </div>
-
-          {#if lockNotice}
-            <p class="lock-alert" role="status">{lockNotice}</p>
-          {/if}
-
-          <div class="orch-grid">
-            {#each eligibleOrchestrators as item (item.id)}
-              {@const isActive = activeOrchestrator?.id === item.id}
-              <div class="orch-card" class:selected={isActive}>
-                <button type="button" class="orch-select" onclick={() => pickOrchestrator(item)}>
-                  <span class="mono strong">{item.displayName}</span>
-                  <span class="pill">{item.area === "work" ? "Work" : "Chat"}</span>
-                </button>
-                <button type="button" class="btn-xs" onclick={() => openDetail(item.id)}>Details</button>
-              </div>
-            {/each}
-          </div>
-        </section>
-
-        {#if activeOrchestrator}
-          <section class="card">
-            <div class="card-top">
-              <h2>Delegated Subagents for <span class="mono">{activeOrchestrator.displayName}</span></h2>
-              <button type="button" class="btn-xs" onclick={() => openDetail(activeOrchestrator.id)}>
-                Open {activeOrchestrator.displayName}
-              </button>
-            </div>
-            {#if delegatedSubagents.length === 0}
-              <p class="empty-msg">Single-call envelope (0 delegated subagents).</p>
-            {:else}
-              <div class="sub-grid">
-                {#each delegatedSubagents as sub (sub.id)}
-                  <button type="button" class="name-card" onclick={() => openDetail(sub.id)}>
-                    <span class="mono strong">{sub.displayName}</span>
-                    <span class="muted-sm">{sub.tier} · {sub.area === "work" ? "Work" : "Chat"}</span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </section>
-        {/if}
-
-        <section class="card">
-          <div class="card-top">
-            <h2>Locked from Orchestration (6.3 / 6.2 / 6.1)</h2>
-            <span class="pill">{ORCHESTRATOR_LOCK_MESSAGE}</span>
-          </div>
-          <div class="locked-grid">
-            {#each lockedProfiles as item (item.id)}
-              <div class="locked-card" title={ORCHESTRATOR_LOCK_MESSAGE}>
-                <span class="mono">{item.displayName}</span>
-                <span class="lock-tag">Locked · {ORCHESTRATOR_LOCK_MESSAGE}</span>
-              </div>
-            {/each}
-          </div>
-        </section>
-      {:else if activeTopTab === "subagents"}
+      {#if activeTopTab === "subagents"}
         <div class="tier-stack">
           {#each subagentsByTier as group (group.tier)}
             <section class="card">
@@ -817,7 +692,6 @@
                   <th><button type="button" onclick={() => sortTableBy("tier")}>Tier {sortKey === "tier" ? (sortDir === 1 ? "▲" : "▼") : ""}</button></th>
                   <th><button type="button" onclick={() => sortTableBy("area")}>Area {sortKey === "area" ? (sortDir === 1 ? "▲" : "▼") : ""}</button></th>
                   <th class="n"><button type="button" onclick={() => sortTableBy("contextBudget")}>Context {sortKey === "contextBudget" ? (sortDir === 1 ? "▲" : "▼") : ""}</button></th>
-                  <th><button type="button" onclick={() => sortTableBy("canOrchestrate")}>Orchestrator {sortKey === "canOrchestrate" ? (sortDir === 1 ? "▲" : "▼") : ""}</button></th>
                   <th><button type="button" onclick={() => sortTableBy("effortDefault")}>Effort {sortKey === "effortDefault" ? (sortDir === 1 ? "▲" : "▼") : ""}</button></th>
                   <th>Training</th>
                 </tr>
@@ -829,7 +703,6 @@
                     <td class="mono">{row.tier}</td>
                     <td>{row.area === "work" ? "Work" : "Chat"}</td>
                     <td class="n mono">{fmt(row.contextBudget)}</td>
-                    <td>{row.canOrchestrate ? "Allowed (6.4)" : "Locked"}</td>
                     <td>{effortLabel(row.effortDefault)}</td>
                     <td class="muted-sm">{row.trainingStatus} · {row.scoreLabel}</td>
                   </tr>
@@ -873,24 +746,13 @@
   .x-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 5px; font-size: 12px; }
   .x-btn:hover { background: var(--err-soft); color: var(--err); }
 
-  .pill, .pill-btn { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-subtle); color: var(--text-secondary); font-size: 11px; font-weight: 600; }
-  .pill-btn { cursor: pointer; }
-  .pill-btn:hover { border-color: var(--border-strong); color: var(--text); }
+  .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-subtle); color: var(--text-secondary); font-size: 11px; font-weight: 600; }
   .pill.ok { border-color: var(--ok); color: var(--ok); }
   .pill.warn { border-color: var(--warn); color: var(--warn); }
-  .lock-alert { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-size: 12px; }
 
-  /* Orchestrator tab */
-  .orch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-  .orch-card { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
-  .orch-card.selected { border-color: var(--text); background: var(--surface-active); }
-  .orch-select { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left; padding: 2px 0; }
   .sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
   .name-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-subtle); color: var(--text); cursor: pointer; text-align: left; }
   .name-card:hover { background: var(--surface-hover); border-color: var(--border-strong); }
-  .locked-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
-  .locked-card { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; border: 1px dashed var(--border); border-radius: 9px; background: var(--bg); color: var(--muted); opacity: 0.65; cursor: not-allowed; font-size: 12px; }
-  .lock-tag { font-size: 10.5px; color: var(--muted); }
 
   /* Subagents & Bots */
   .tier-stack { display: grid; gap: 12px; }

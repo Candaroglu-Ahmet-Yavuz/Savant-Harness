@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 # Savant-Harness — Complete Agent Catalog (24 Profiles + 4 Core Bots + 1 Orchestrator)
 
 **Author:** Savant-Harness · **Date:** December 19, 2026

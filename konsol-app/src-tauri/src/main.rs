@@ -5,7 +5,7 @@ mod contract;
 mod engine;
 
 use contract::{AppInfo, Area, Effort, MockReply, Profile};
-use harness_core::{orchestrator, router, MockRequest};
+use harness_core::{router, runner, MockRequest};
 
 #[tauri::command]
 fn app_info() -> AppInfo {
@@ -31,7 +31,7 @@ fn send_mock(area: Area, model: String, effort: Effort, text: String) -> Result<
     ).map_err(str::to_owned)?;
     let response = match harness_core::subq::run_live(&model, effort.label(), &text) {
         Ok(harness_core::subq::Outcome::Live(reply)) => reply.content,
-        Ok(harness_core::subq::Outcome::Mock) => orchestrator::run_mock(request).map_err(str::to_owned)?,
+        Ok(harness_core::subq::Outcome::Mock) => runner::run_mock(request).map_err(str::to_owned)?,
         Err(e) => return Err(e),
     };
     Ok(MockReply {
@@ -57,8 +57,10 @@ fn disconnect_key() -> Result<engine::EngineStatus, String> {
     engine::disconnect_key()
 }
 
+// Async, so split panes can wait on the engine side by side without freezing
+// the window; the blocking curl call runs on a worker thread.
 #[tauri::command]
-fn send_chat(
+async fn send_chat(
     area: Area,
     model: String,
     effort: Effort,
@@ -74,7 +76,47 @@ fn send_chat(
         Effort::Medium => "high",
         Effort::High => "max",
     };
-    engine::send_chat(effort_api, &system, &messages, max_tokens)
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::send_chat(effort_api, &system, &messages, max_tokens)
+    })
+    .await
+    .map_err(|_| "The engine request was interrupted.".to_string())?
+}
+
+/// `send_chat`, with the answer sent to the window piece by piece.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn send_chat_stream(
+    area: Area,
+    model: String,
+    effort: Effort,
+    system: String,
+    messages: Vec<engine::ChatMessage>,
+    max_tokens: u64,
+    on_delta: tauri::ipc::Channel<String>,
+) -> Result<engine::ChatReply, String> {
+    if !catalog::profiles(area).iter().any(|profile| profile.id == model) {
+        return Err(format!("Unknown model for this area: {model}"));
+    }
+    let effort_api = match effort {
+        Effort::Light => "low",
+        Effort::Medium => "high",
+        Effort::High => "max",
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, &mut |piece| {
+            let _ = on_delta.send(piece.to_string());
+        })
+    })
+    .await
+    .map_err(|_| "The engine request was interrupted.".to_string())?
+}
+
+#[tauri::command]
+async fn snap_decide(model: String, payload: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || engine::decide(&model, &payload))
+        .await
+        .map_err(|_| "The decision request was interrupted.".to_string())?
 }
 
 fn main() {
@@ -86,7 +128,9 @@ fn main() {
             engine_status,
             connect_key,
             disconnect_key,
-            send_chat
+            send_chat,
+            send_chat_stream,
+            snap_decide
         ])
         .run(tauri::generate_context!())
         .expect("Failed to launch Savant-Harness");

@@ -1,6 +1,11 @@
 <script lang="ts">
   import CubeAnim from "./CubeAnim.svelte";
   import Greeting from "./Greeting.svelte";
+  import InlineEditor from "./InlineEditor.svelte";
+  import MessageBody from "./MessageBody.svelte";
+  import ModelMenu from "./ModelMenu.svelte";
+  import { openContextMenu } from "../lib/context-menu.svelte";
+  import { stripInline } from "../lib/inline";
   import { tick } from "svelte";
   import {
     DISCIPLINE_ORDER,
@@ -13,6 +18,7 @@
     activeProfile,
     activeProject,
     activeThread,
+    busyThreads,
     consoleState,
     estimateCostUsd,
     formatUsd,
@@ -20,25 +26,9 @@
     pricingState,
     selectProfile,
     setEffort,
-    applyTeamSelection,
     submitMessage,
-    teamSelectionState,
-    teamState,
     type AttachmentEntry,
-    type TeamStep,
   } from "../lib/store.svelte";
-  import {
-    PICKER_ROWS,
-    chipSummary,
-    cycleRowEffort,
-    cycleRowValue,
-    effortFromApi,
-    resetTeam,
-    rowEnabled,
-    rowText,
-    type TeamSelection,
-  } from "../lib/team-select";
-
   interface Props {
     modelSearchInput?: HTMLInputElement | null;
   }
@@ -70,77 +60,8 @@
   });
   const priced = $derived(hasPricing(pricingState));
 
-  const stepTokens = (s: TeamStep) => s.tokIn + s.tokOut + s.tokReason;
-  const teamTotals = (steps: TeamStep[]) => ({
-    failed: steps.filter((s) => s.status === "failed").length,
-    tok: steps.reduce((n, s) => n + stepTokens(s), 0),
-    ms: steps.reduce((n, s) => n + s.ms, 0),
-    cost: estimateCostUsd(
-      steps.reduce((n, s) => n + s.tokIn, 0),
-      steps.reduce((n, s) => n + s.tokCache, 0),
-      steps.reduce((n, s) => n + s.tokOut, 0),
-      steps.reduce((n, s) => n + s.tokReason, 0),
-    ),
-  });
   const isWork = $derived(consoleState.area === "work");
 
-  // --- Work team picker (Orchestrator + 3 sub-agents; Chat keeps single model) ---
-  const workIds = $derived(consoleState.profiles.work.map((p) => p.id));
-  let pickerRow = $state(0);
-  let teamDraft: TeamSelection | null = $state(null);
-
-  $effect(() => {
-    if (consoleState.modelMenuOpen && isWork) {
-      teamDraft = JSON.parse(JSON.stringify(teamSelectionState.work)) as TeamSelection;
-      pickerRow = teamSelectionState.work.orchestrator ? 0 : 4;
-    }
-  });
-
-  function commitTeam(next: TeamSelection): void {
-    teamDraft = next;
-    applyTeamSelection(next);
-  }
-
-  function movePickerRow(dir: 1 | -1): void {
-    if (!teamDraft) return;
-    let row = pickerRow;
-    for (let n = 0; n < PICKER_ROWS.length; n++) {
-      row = (row + dir + PICKER_ROWS.length) % PICKER_ROWS.length;
-      if (rowEnabled(teamDraft, row)) break;
-    }
-    pickerRow = row;
-  }
-
-  function activatePickerRow(row: number): void {
-    if (!teamDraft || !rowEnabled(teamDraft, row)) return;
-    pickerRow = row;
-    if (row === 5) {
-      commitTeam({ ...teamDraft, team: resetTeam(teamDraft.team) });
-    } else {
-      commitTeam(cycleRowValue(teamDraft, row, workIds, true));
-    }
-  }
-
-  function onTeamPickerKeydown(event: KeyboardEvent): void {
-    if (!teamDraft) return;
-    if (event.key === "ArrowDown") { event.preventDefault(); movePickerRow(1); }
-    else if (event.key === "ArrowUp") { event.preventDefault(); movePickerRow(-1); }
-    else if (event.key === "Tab") { event.preventDefault(); movePickerRow(event.shiftKey ? -1 : 1); }
-    else if (event.key === "ArrowRight") { event.preventDefault(); commitTeam(cycleRowEffort(teamDraft, pickerRow, true)); }
-    else if (event.key === "ArrowLeft") { event.preventDefault(); commitTeam(cycleRowEffort(teamDraft, pickerRow, false)); }
-    else if (event.key === "Enter") { event.preventDefault(); activatePickerRow(pickerRow); }
-    else if (event.key === "Escape") { event.preventDefault(); consoleState.modelMenuOpen = false; }
-  }
-
-  const teamChip = $derived(
-    chipSummary(
-      teamSelectionState.work.orchestrator,
-      effortFromApi(teamSelectionState.work.orchEffortApi).label,
-      teamSelectionState.work.team,
-      teamSelectionState.work.singleModel,
-      effortFromApi(teamSelectionState.work.singleEffortApi).label,
-    ),
-  );
   const wallIndex = 1 + Math.floor(Math.random() * 3);
 
   const groupedProfiles = $derived.by(() => {
@@ -165,7 +86,8 @@
   let pendingModel: string | null = $state(null);
   let activeGroupVersion: string | null = $state(null);
   let effortOnly = $state(false);
-  let messageInput: HTMLTextAreaElement | null = $state(null);
+  let chatEditor: ReturnType<typeof InlineEditor> | null = $state(null);
+  const chatOthers = $derived(consoleState.draftFiles[consoleState.area].filter((f) => f.kind !== "image"));
   let modelPicker: HTMLDivElement | null = $state(null);
   const defaultProfile = $derived(consoleState.profiles[consoleState.area][0] ?? null);
   const activeGroup = $derived(
@@ -182,22 +104,13 @@
     }
   });
 
-  $effect(() => {
-    // Keep the initial composer compact, while showing Shift+Enter lines.
-    const draft = consoleState.drafts[consoleState.area];
-    if (messageInput) {
-      messageInput.style.height = "auto";
-      if (draft) messageInput.style.height = `${Math.min(132, messageInput.scrollHeight)}px`;
-    }
-  });
-
   async function pickEffort(level: (typeof EFFORTS)[number]): Promise<void> {
     if (pendingModel) selectProfile(pendingModel);
     setEffort(level);
     pendingModel = null;
     consoleState.modelMenuOpen = false;
     await tick();
-    messageInput?.focus();
+    chatEditor?.focus();
   }
 
   async function stageModel(modelId: string): Promise<void> {
@@ -205,6 +118,14 @@
     effortOnly = false;
     await tick();
     modelPicker?.querySelector<HTMLButtonElement>(".composer-effort-option[aria-selected='true']")?.focus();
+  }
+
+  // One click picks the model; effort has its own button.
+  async function pickChatModel(id: string): Promise<void> {
+    selectProfile(id);
+    consoleState.modelMenuOpen = false;
+    await tick();
+    chatEditor?.focus();
   }
 
   async function toggleModelMenu(): Promise<void> {
@@ -231,21 +152,10 @@
   }
 
   // --- Attachments (local only: nothing is uploaded, copied, or persisted) ---
-  const MAX_ATTACHMENTS = 10;
-  const MAX_FILE_BYTES = 20 * 1024 * 1024;
-
-  interface PendingAttachment {
-    id: string;
-    file: File;
-    url?: string;
-  }
-
-  let pending = $state<PendingAttachment[]>([]);
   let attachError = $state("");
   let plusMenuOpen = $state(false);
   let dragOver = $state(false);
   let fileInput: HTMLInputElement | null = $state(null);
-  let attachSeq = 0;
 
   const project = $derived(activeProject());
 
@@ -257,37 +167,7 @@
 
   function addFiles(files: FileList | File[]): void {
     attachError = "";
-    for (const file of Array.from(files)) {
-      if (pending.length >= MAX_ATTACHMENTS) {
-        attachError = `Too many files (max ${MAX_ATTACHMENTS}).`;
-        break;
-      }
-      if (file.size > MAX_FILE_BYTES) {
-        attachError = `"${file.name}" is too large (max 20 MB).`;
-        continue;
-      }
-      pending = [
-        ...pending,
-        {
-          id: `att-${++attachSeq}`,
-          file,
-          url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-        },
-      ];
-    }
-  }
-
-  function removePending(id: string): void {
-    const item = pending.find((p) => p.id === id);
-    if (item?.url) URL.revokeObjectURL(item.url);
-    pending = pending.filter((p) => p.id !== id);
-  }
-
-  function clearPending(): void {
-    for (const item of pending) {
-      if (item.url) URL.revokeObjectURL(item.url);
-    }
-    pending = [];
+    chatEditor?.insertFiles(Array.from(files));
   }
 
   function openFilePicker(): void {
@@ -314,17 +194,10 @@
     }
   }
 
-  function onPaste(event: ClipboardEvent): void {
-    const files = Array.from(event.clipboardData?.files ?? []);
-    if (files.length > 0) {
-      event.preventDefault();
-      addFiles(files);
-    }
-  }
-
   function onDrop(event: DragEvent): void {
-    event.preventDefault();
     dragOver = false;
+    if (event.defaultPrevented) return;
+    event.preventDefault();
     if (event.dataTransfer?.files) addFiles(event.dataTransfer.files);
   }
 
@@ -339,30 +212,30 @@
     if (event.key === "Escape") plusMenuOpen = false;
   }
 
+  // Follow a reply while it is being written.
+  $effect(() => {
+    const last = messages.at(-1);
+    if (!last?.streaming) return;
+    void last.text;
+    void tick().then(() => {
+      if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    });
+  });
+
   async function onSubmit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    // Transfer previews to the message (fresh object URLs), then revoke the
-    // composer preview URLs as the attachments leave the composer.
-    const sent: AttachmentEntry[] = pending.map((item) => ({
-      id: item.id,
-      name: item.file.name,
-      size: item.file.size,
-      kind: item.file.type.startsWith("image/") ? "image" : "file",
-      url: item.file.type.startsWith("image/") ? URL.createObjectURL(item.file) : undefined,
-    }));
-    clearPending();
+    const area = consoleState.area;
+    const sent = consoleState.draftFiles[area].map((f) => ({ ...f }));
+    if (!stripInline(consoleState.drafts[area]).trim() && sent.length === 0) return;
+    if (busyThreads[thread.id]) return;
+    const asked = thread;
+    consoleState.draftFiles[area] = [];
     attachError = "";
     await submitMessage(sent.length > 0 ? sent : undefined);
+    // The store puts the text back after an error; put the files back with it.
+    if (asked.messages.at(-1)?.error && consoleState.draftFiles[area].length === 0) consoleState.draftFiles[area] = sent;
     await tick();
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
-  }
-
-  function onTextareaKeydown(event: KeyboardEvent): void {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      const form = (event.currentTarget as HTMLTextAreaElement).form;
-      form?.requestSubmit();
-    }
   }
 
   function onListKeydown(event: KeyboardEvent): void {
@@ -390,7 +263,8 @@
 
 <svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
 
-<section class="workspace" class:has-messages={messages.length > 0} style={messages.length === 0 ? `--wall:url(/bg/nebula-${consoleState.theme === "light" ? "light" : "night"}-${wallIndex}.jpg)` : "--wall:none"} aria-label={isWork ? "Work area" : "Chat area"}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section oncontextmenu={(event) => { if (!isWork) openContextMenu(event, 0); }} class="workspace" class:has-messages={messages.length > 0} style={messages.length === 0 ? `--wall:url(/bg/nebula-${consoleState.theme === "light" ? "light" : "night"}-${wallIndex}.jpg)` : "--wall:none"} aria-label={isWork ? "Work area" : "Chat area"}>
   <div class="workspace-top">
     <span class="session-chip" title="Session totals (estimated)">
       {#if !consoleState.engineConnected}≈ {/if}{fmtTok(session.tok)} tok · {fmtSecs(session.ms)} · {formatUsd(session.cost)}{#if !priced} · price not set{/if}
@@ -408,64 +282,21 @@
       </div>
     {:else}
       <div class="conversation-inner">
-        {#snippet teamCard(steps: TeamStep[], live: boolean)}
-          {@const totals = teamTotals(steps)}
-          <div class="team-card" aria-label="Team run">
-            <div class="team-card-head">
-              <strong>Team run</strong>
-              <span>{steps.length} step{steps.length === 1 ? "" : "s"}{totals.failed ? ` · ${totals.failed} failed` : ""} · {fmtTok(totals.tok)} tok · {fmtSecs(totals.ms)} · {formatUsd(totals.cost)}</span>
-            </div>
-            {#each steps as step, i (i)}
-              <div class="team-step" class:failed={step.status === "failed"}>
-                <span class="team-agent">{step.agent}</span>
-                <span class="team-phase">{step.phase}</span>
-                <span class="team-status">{step.status === "working" && live ? "working…" : step.status}</span>
-                <span class="team-nums">{step.effort} · {fmtSecs(step.ms)} · {fmtTok(stepTokens(step))} tok · {formatUsd(estimateCostUsd(step.tokIn, step.tokCache, step.tokOut, step.tokReason))}</span>
-              </div>
-              {#if step.note}
-                <details class="team-note">
-                  <summary>Handoff note — {step.agent}</summary>
-                  <p>{step.note}</p>
-                </details>
-              {/if}
-            {/each}
-          </div>
-        {/snippet}
         {#each messages as msg (msg.id)}
           <article class="message" class:user={msg.sender === "user"} class:error-card={msg.error}>
             <div class="message-head">
               <strong>{msg.sender === "user" ? "You" : msg.model}</strong>
               <span class="mono">{effortLabel(msg.effort)}</span>
             </div>
-            {#if msg.teamRun}
-              {@render teamCard(msg.teamRun.steps, false)}
-            {/if}
-            <p>{msg.text}</p>
-            {#if msg.sender !== "user" && !msg.error}
+            <MessageBody text={msg.text} attachments={msg.attachments} />
+            {#if msg.sender !== "user" && !msg.error && !msg.streaming}
               <div class="message-metrics">
                 {#if !consoleState.engineConnected}≈ {/if}in {fmtTok(msg.tokIn ?? 0)} · cache {fmtTok(msg.tokCacheRead ?? 0)} · out {fmtTok(msg.tokOut ?? 0)} · reasoning {fmtTok(msg.tokReason ?? 0)} · total {fmtTok((msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0))} tok · {fmtSecs(msg.ms ?? 0)} · {formatUsd(msgCost(msg))}
               </div>
             {/if}
-            {#if msg.attachments && msg.attachments.length > 0}
-              <div class="message-attachments">
-                {#each msg.attachments as att (att.id)}
-                  {#if att.kind === "image" && att.url}
-                    <figure class="message-attachment image">
-                      <img src={att.url} alt={att.name} />
-                      <figcaption>{att.name} · {formatBytes(att.size)}</figcaption>
-                    </figure>
-                  {:else}
-                    <span class="message-attachment file">{att.name} · {formatBytes(att.size)}</span>
-                  {/if}
-                {/each}
-              </div>
-            {/if}
           </article>
         {/each}
-        {#if teamState.running && teamState.steps.length > 0}
-          {@render teamCard(teamState.steps, true)}
-        {/if}
-        {#if consoleState.sending}
+        {#if (consoleState.sending || busyThreads[thread.id]) && !messages.at(-1)?.streaming}
           <p class="thinking-row" role="status">Thinking…</p>
         {/if}
       </div>
@@ -475,7 +306,7 @@
   <div class="composer-area">
     <div class="composer-inner">
       {#if consoleState.modelMenuOpen}
-        <div bind:this={modelPicker} class="model-popover composer-picker" role="dialog" aria-label="Model and effort selector">
+        <div bind:this={modelPicker} class:chat-models={!effortOnly} class:work-models={isWork && !effortOnly} class="model-popover composer-picker" role="dialog" aria-label="Model and effort selector">
           <div class="model-popover-head">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
               <circle cx="6.8" cy="6.8" r="4.4"/><path d="m10.1 10.1 3.4 3.4" stroke-linecap="round"/>
@@ -501,7 +332,7 @@
               onkeydown={(event) => {
                 if (event.key === "ArrowDown") {
                   event.preventDefault();
-                  modelPicker?.querySelector<HTMLButtonElement>(".composer-group-option[aria-selected='true']")?.focus();
+                  modelPicker?.querySelector<HTMLButtonElement>(".mm-item[aria-selected='true'], .composer-group-option[aria-selected='true']")?.focus();
                 }
               }}
             />
@@ -513,36 +344,7 @@
             >✕</button>
           </div>
 
-          {#if isWork && teamDraft}
-            <div
-              class="team-picker"
-              role="listbox"
-              aria-label="Orchestrator and sub-agent selector"
-              tabindex="0"
-              onkeydown={onTeamPickerKeydown}
-            >
-              {#each PICKER_ROWS as label, row (label)}
-                {@const text = rowText(teamDraft, row)}
-                {@const enabled = rowEnabled(teamDraft, row)}
-                <button
-                  type="button"
-                  class="team-row"
-                  class:selected={pickerRow === row}
-                  role="option"
-                  aria-selected={pickerRow === row}
-                  disabled={!enabled}
-                  onclick={() => activatePickerRow(row)}
-                  onmouseenter={() => { if (enabled) pickerRow = row; }}
-                >
-                  <span class="team-row-label">{label}</span>
-                  <span class="team-row-value">{text.value}</span>
-                  {#if text.effort}<span class="team-row-effort">{text.effort}</span>{/if}
-                </button>
-              {/each}
-              <p class="team-picker-note">Only 6.4 models can orchestrate</p>
-              <p class="team-picker-hint">↑/↓ or Tab: row · ←/→: effort (Low / High / Max) · Enter: next model · Esc: close</p>
-            </div>
-          {:else if !effortOnly && !consoleState.profilesLoaded}
+          {#if !effortOnly && !consoleState.profilesLoaded}
             <div class="empty-filter">Loading…</div>
           {:else if !effortOnly && consoleState.profilesError}
             <div class="empty-filter">{consoleState.profilesError}</div>
@@ -552,6 +354,8 @@
                 ? "No models available."
                 : "No matching models."}
             </div>
+          {:else if !effortOnly}
+            <ModelMenu area={consoleState.area} selected={profile?.id ?? ""} query={consoleState.modelSearchQuery} onpick={pickChatModel} />
           {:else}
             {#if defaultProfile && !consoleState.modelSearchQuery.trim()}
               <button
@@ -653,12 +457,6 @@
         </div>
       {/if}
 
-      {#if isWork}
-        <div class="composer-context">
-          <span class="composer-context-chip">No project</span>
-        </div>
-      {/if}
-
       <form
         class="composer composer-redesign"
         class:drag-over={dragOver}
@@ -681,32 +479,32 @@
             if (fileInput) fileInput.value = "";
           }}
         />
-        {#if pending.length > 0}
-          <div class="attach-chips" aria-label="Pending attachments">
-            {#each pending as item (item.id)}
-              <span class="attach-chip">
-                {#if item.url}<img class="attach-thumb" src={item.url} alt="" />{/if}
-                <span class="attach-name">{item.file.name}</span>
-                <span class="attach-size">{formatBytes(item.file.size)}</span>
-                <button type="button" class="attach-remove" aria-label={`Remove ${item.file.name}`} onclick={() => removePending(item.id)}>×</button>
-              </span>
-            {/each}
-          </div>
-        {/if}
         {#if attachError}
           <p class="attach-error" role="alert">{attachError}</p>
         {/if}
         <label class="visually-hidden" for="message-input">Message</label>
-        <textarea
-          id="message-input"
-          bind:this={messageInput}
-          rows="1"
-          required={pending.length === 0}
-          placeholder={isWork ? "Describe your task…" : "Write a message…"}
+        {#if chatOthers.length > 0}
+          <div class="attach-chips" aria-label="Pending attachments">
+            {#each chatOthers as item (item.id)}
+              <span class="attach-chip">
+                <span class="attach-name">{item.name}</span>
+                <span class="attach-size">{formatBytes(item.size)}</span>
+                <button type="button" class="attach-remove" aria-label={`Remove ${item.name}`} onclick={() => (consoleState.draftFiles[consoleState.area] = consoleState.draftFiles[consoleState.area].filter((f) => f.id !== item.id))}>×</button>
+              </span>
+            {/each}
+          </div>
+        {/if}
+        {#key consoleState.area}
+          <InlineEditor
+          bind:this={chatEditor}
           bind:value={consoleState.drafts[consoleState.area]}
-          onkeydown={onTextareaKeydown}
-          onpaste={onPaste}
-        ></textarea>
+          bind:files={consoleState.draftFiles[consoleState.area]}
+          id="message-input"
+          label="Message"
+          placeholder={isWork ? "Describe your task…" : "Write a message…"}
+          onerror={(message) => (attachError = message)}
+        />
+          {/key}
 
         <div class="composer-actions">
           <div class="composer-controls">
@@ -718,10 +516,9 @@
               title="Select model (Ctrl+K)"
               onclick={toggleModelMenu}
             >
-              <span class="composer-chip-model">{isWork ? teamChip : (profile?.id ?? "Select model")}</span>
+              <span class="composer-chip-model">{profile?.id ?? "Select model"}</span>
               <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            {#if !isWork}
             <button
               type="button"
               class="composer-chip effort-trigger"
@@ -734,7 +531,6 @@
               <span>{effortLabel(effort)}</span>
               <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            {/if}
           </div>
 
           <div class="composer-buttons">
@@ -770,7 +566,7 @@
             <button type="button" class="composer-tool" disabled aria-label="Voice input unavailable" title="Voice input unavailable">
               <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3"/><path d="M4.5 10v.5a5.5 5.5 0 0 0 11 0V10M10 16v2M7 18h6"/></svg>
             </button>
-            <button class="send-cube composer-send" type="submit" aria-label="Send" title="Send" disabled={consoleState.sending}>
+            <button class="send-cube composer-send" type="submit" aria-label="Send" title="Send" disabled={consoleState.sending || busyThreads[thread.id]}>
               <img src={consoleState.theme === "light" ? "/logo/logo-night.png" : "/logo/logo-light.png"} alt="" />
             </button>
           </div>

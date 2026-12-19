@@ -65,13 +65,7 @@ export const HARNESS_LAYERS: readonly HarnessLayerMeta[] = [
     id: "router",
     name: "Task Router",
     responsibility:
-      "Classifies the incoming task and automatically selects the right discipline (6.1–6.4), profile (Stark/Grand/Flash), and orchestrator.",
-  },
-  {
-    id: "orchestrator",
-    name: "Agent Orchestrator",
-    responsibility:
-      "Invokes the flagship and required sub-agents while enforcing single ownership and time, cost, and handoff limits (no unnecessary model calls).",
+      "Classifies the incoming task and automatically selects the right discipline (6.1–6.4), and profile (Stark/Grand/Flash).",
   },
   {
     id: "state",
@@ -108,3 +102,14 @@ export const HANDOFF_FIELDS = [
   "uncertainties",
   "requested_action",
 ] as const;
+
+/**
+ * Chat: each model family brings its own effort, which can still be changed by
+ * hand afterwards. Internal "High" shows as Max, "Medium" as High.
+ */
+export function effortForModel(id: string): Effort | null {
+  if (id.endsWith("Stark")) return "High";
+  if (id.endsWith("Grand")) return "Medium";
+  if (id.endsWith("Flash")) return "Light";
+  return null;
+}

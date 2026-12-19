@@ -22,7 +22,7 @@
   const extra = ANYTIME[Math.floor(Math.random() * ANYTIME.length)];
   const SUB = {
     chat: "Ask, explore, decide — 12 SubQ profiles, one engine.",
-    work: "Describe the task. The orchestrator plans, the sub-agents deliver.",
+    work: "Describe the task and pick the model for it.",
   };
 </script>
 

@@ -13,9 +13,14 @@
   import SubagentsPage from "./components/SubagentsPage.svelte";
   import Topbar from "./components/Topbar.svelte";
   import Workspace from "./components/Workspace.svelte";
+  import Panes from "./components/Panes.svelte";
+  import Preview from "./components/Preview.svelte";
+  import ContextMenu from "./components/ContextMenu.svelte";
+  import { paneState } from "./lib/panes.svelte";
   import { consoleState, initConsole, setArea, toggleTheme } from "./lib/store.svelte";
 
   let modelSearchInput: HTMLInputElement | null = $state(null);
+  const split = $derived(consoleState.area === "chat" && paneState.tree !== null);
 
 
   onMount(() => {
@@ -61,13 +66,15 @@
   });
 </script>
 
+<svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
+
 <Topbar />
 
 <main
   class="console"
   style="--sbw: {consoleState.sidebarWidth}px; --shift: {((consoleState.traceOpen ? 370 : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2}px; --shift-abs: {Math.abs(((consoleState.traceOpen ? 370 : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2)}px"
   class:hide-sidebar={!consoleState.sidebarOpen}
-  class:hide-trace={!consoleState.traceOpen || consoleState.view !== "console"}
+  class:hide-trace={!consoleState.traceOpen || consoleState.view !== "console" || split}
 >
   <Sidebar />
   {#if consoleState.view === "dashboard"}
@@ -80,6 +87,8 @@
     <div class="inapp"><AutomationsPage /></div>
   {:else if consoleState.view === "subagents"}
     <div class="inapp"><SubagentsPage /></div>
+  {:else if split}
+    <Panes />
   {:else}
     <Workspace bind:modelSearchInput />
   {/if}
@@ -87,6 +96,8 @@
 </main>
 
 <SettingsDialog />
+<Preview />
+<ContextMenu />
 <Welcome />
 <Splash />
 <Dashboard />

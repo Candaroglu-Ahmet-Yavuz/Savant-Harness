@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 Each of the 12 SUB-Q base AI models we designed together has a distinct thinking capability and functional responsibility. We defined four thinking disciplines, four flagship models, and eight supporting specialist models.
 
 ### SUB-Q — Thinking Capabilities of the 12 AI Models

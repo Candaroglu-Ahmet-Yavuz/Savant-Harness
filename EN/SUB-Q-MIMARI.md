@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 I am updating the SUB-Q architecture based on all the refinements from our recent discussions. I will not keep earlier definitions unchanged; instead, I am resolving contradictions by clearly separating thinking capabilities, functional tasks, and management responsibilities.
 
 The cleanest structure we have reached rests on 4 thinking disciplines, 12 base AI models, and 3 top-level orchestrators.

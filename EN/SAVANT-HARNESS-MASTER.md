@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 # Savant-Harness Project — Master Architecture Specification
 
 **Scope:** **CODE and CLI** only.

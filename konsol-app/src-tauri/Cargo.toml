@@ -9,6 +9,7 @@ tauri-build = "2.8.0"
 [dependencies]
 tauri = "2.13.0"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1"
 harness-core = { path = "../harness-core" }
 
 [features]

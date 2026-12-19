@@ -536,6 +536,130 @@ pub fn chat_completion_with_max_tokens(
     })
 }
 
+/// What a streamed reply carried: the text, the usage block, and whatever was
+/// not an event (an error body) plus the HTTP status.
+#[derive(Default)]
+struct Streamed {
+    content: String,
+    usage: serde_json::Value,
+    other: String,
+    status: u16,
+}
+
+/// Reads server-sent events as curl prints them, handing on each piece of text.
+fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) -> Streamed {
+    let mut out = Streamed::default();
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        if let Some(status) = line.strip_prefix("__HTTP__") {
+            out.status = status.trim().parse().unwrap_or(0);
+        } else if let Some(data) = line.strip_prefix("data:") {
+            let Ok(event) = serde_json::from_str::<serde_json::Value>(data.trim()) else { continue };
+            if event.get("usage").is_some_and(serde_json::Value::is_object) {
+                out.usage = event["usage"].clone();
+            }
+            if let Some(piece) = event["choices"][0]["delta"]["content"].as_str() {
+                if !piece.is_empty() {
+                    out.content.push_str(piece);
+                    on_delta(piece);
+                }
+            }
+        } else if !line.is_empty() && out.other.len() < 4096 {
+            out.other.push_str(&line);
+        }
+    }
+    out
+}
+
+/// A chat completion whose answer arrives piece by piece through `on_delta`.
+pub fn chat_completion_stream(
+    api_key: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    user_text: &str,
+    reasoning_effort: &str,
+    on_delta: &mut dyn FnMut(&str),
+) -> Result<ChatCompletionResult, String> {
+    let mut messages = vec![serde_json::json!({"role": "system", "content": system_prompt})];
+    messages.extend(history.iter().map(|m| serde_json::json!({"role": m.role, "content": m.content})));
+    messages.push(serde_json::json!({"role": "user", "content": user_text}));
+    let body = serde_json::json!({
+        "model": ENGINE_MODEL,
+        "messages": messages,
+        "reasoning_effort": reasoning_effort,
+        "max_tokens": DEFAULT_MAX_TOKENS,
+        "stream": true,
+        "stream_options": {"include_usage": true},
+    });
+    let bytes = serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+    let tmp = TempFileGuard::write_json_0600(&bytes)?;
+
+    let mut child = Command::new(curl_bin())
+        .args(["-sS", "-N", "--max-time", "600", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+        .arg(format!("@{}", tmp.path.display()))
+        .arg(format!("{}/v1/chat/completions", api_base()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let headers = format!("Authorization: Bearer {}\nContent-Type: application/json\n", api_key.trim());
+        let _ = stdin.write_all(headers.as_bytes());
+    }
+    let stdout = child.stdout.take().ok_or_else(|| "curl gave no output.".to_string())?;
+    let reply = read_events(std::io::BufReader::new(stdout), on_delta);
+    let status = child.wait().map_err(|e| format!("curl failed: {e}"))?;
+
+    if reply.status != 0 && reply.status != 200 {
+        return Err(map_http_error(reply.status, &reply.other));
+    }
+    if !status.success() || reply.status != 200 {
+        return Err("Network error: the reply was cut off.".to_string());
+    }
+    if reply.content.is_empty() {
+        return Err("SubQ API response had no text.".to_string());
+    }
+    let count = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+    let u = &reply.usage;
+    let prompt_tokens = count(&u["prompt_tokens"]);
+    let completion_tokens = count(&u["completion_tokens"]);
+    Ok(ChatCompletionResult {
+        content: reply.content,
+        usage: LiveUsage {
+            prompt_tokens,
+            cached_tokens: count(&u["prompt_tokens_details"]["cached_tokens"]),
+            completion_tokens,
+            reasoning_tokens: count(&u["completion_tokens_details"]["reasoning_tokens"]),
+            total_tokens: u["total_tokens"].as_u64().map_or(prompt_tokens + completion_tokens, |t| t as usize),
+        },
+    })
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn reads_pieces_usage_and_status() {
+        let feed = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"haba\"}}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\ndata: [DONE]\n\n__HTTP__200";
+        let mut seen = Vec::new();
+        let out = read_events(feed.as_bytes(), &mut |p| seen.push(p.to_string()));
+        assert_eq!(seen, ["Mer", "haba"]);
+        assert_eq!((out.content.as_str(), out.status, out.usage["prompt_tokens"].as_u64()), ("Merhaba", 200, Some(7)));
+    }
+
+    #[test]
+    fn keeps_an_error_body() {
+        let out = read_events("{\"detail\":\"no credit\"}\n__HTTP__402".as_bytes(), &mut |_| panic!("no text"));
+        assert_eq!((out.status, out.content.as_str()), (402, ""));
+        assert!(out.other.contains("no credit"));
+    }
+}
+
 /// Send a raw chat-completions body (used by the agent loop for tool calling).
 /// Returns the parsed JSON response; the key never leaves this module.
 pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -549,27 +673,48 @@ pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::V
     serde_json::from_str(&resp.body).map_err(|_| "Invalid JSON response from SubQ API.".to_string())
 }
 
+/// One Decisions API (Snap) call. SubQ is asked not to store the request.
+pub fn decide(api_key: &str, model: &str, request: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let body = serde_json::json!({
+        "model": model,
+        "store": false,
+        "state": request.get("state"),
+        "questions": request.get("questions"),
+    });
+    let body_bytes =
+        serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+    let url = format!("{}/v1/systemone", api_base());
+    let resp = run_curl(&url, api_key, Some(&body_bytes))?;
+    if resp.status != 200 {
+        return Err(map_http_error(resp.status, &resp.body));
+    }
+    serde_json::from_str(&resp.body).map_err(|_| "Invalid JSON response from SubQ API.".to_string())
+}
+
 /// System prompt for the active Savant-Harness profile.
+/// A Work agent's identity from the file the desktop app also reads.
+fn identity_prompt(id: &str) -> Option<&'static str> {
+    static FILE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        serde_json::from_str(include_str!("../../konsol-app/shared/identities.json"))
+            .expect("identities.json is valid")
+    })["agents"][id]["prompt"]
+        .as_str()
+}
+
 pub fn profile_system_prompt(p: &Profile) -> String {
+    // The 12 Work agents: the same text the desktop app sends.
+    if let Some(identity) = identity_prompt(&p.id) {
+        return format!("{identity}\n\n{}", crate::crew::ENVIRONMENT_PROMPT_SECTION);
+    }
     let info = agent_info(p);
-    let style = crate::team::working_style_en(&p.id);
-    let role_line = if p.discipline == "6.4" && !info.team.is_empty() {
-        format!(
-            "Role: {} (6.4 Orchestrator; delegation team: {}).",
-            p.subtitle,
-            info.team.join(", ")
-        )
-    } else {
-        format!(
-            "Role: {} (direct specialist; only 6.4 profiles orchestrate).",
-            p.subtitle
-        )
-    };
+    let style = crate::models::working_style_en(&p.id);
+    let role_line = format!("Role: {}.", p.subtitle);
     format!(
         "IDENTITY (always follow): Your name is {id}. You are one of the 12 core AI agents of Savant-Harness, a harness built on Subquadratic's SubQ Savant 1.4 engine ({eng}). Generation and discipline: {grp}. {role} Thinking faculty: {th}. Task expertise: {ex}. Context window: {ctx}.\n\
 When the user asks who you are, which model or agent they are talking to, or what you do, answer in the user's language and start with: \"I am {id}, a Savant-Harness agent running on SubQ Savant 1.4.\" Then explain your thinking faculty, your expertise and your role in one or two sentences. Never introduce yourself only as 'SubQ' and never claim to be a different model.\n\
 WORKING STYLE: {style}\n\
-WORKING RULES: think with your own discipline ({th}); stay inside your role; do not invent facts, say what evidence is missing; keep research, decision, synthesis and orchestration separate; answer clearly and concisely.\n\
+WORKING RULES: think with your own discipline ({th}); stay inside your role; do not invent facts, say what evidence is missing; keep research, decision and synthesis separate; answer clearly and concisely.\n\
 {env}",
         id = p.id, eng = ENGINE_MODEL, grp = p.group, role = role_line, th = info.thinking, ex = info.expertise, ctx = p.context, style = style, env = crate::crew::ENVIRONMENT_PROMPT_SECTION
     )

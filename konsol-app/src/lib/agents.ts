@@ -15,7 +15,7 @@ export type SkillCategory =
   | "reasoning"
   | "analysis"
   | "synthesis"
-  | "orchestration"
+  | "coordination"
   | "verification";
 
 export interface BotSkill {
@@ -117,8 +117,8 @@ export function createDefaultBots(): BotConfig[] {
     {
       id: "robust",
       name: "Robust",
-      tagline: "Chaotic Systems Orchestrator & Resilient Skeptic",
-      archetype: "Resilient Orchestrator",
+      tagline: "Chaotic Systems Thinker & Resilient Skeptic",
+      archetype: "Resilient Skeptic",
       primaryDiscipline: "6.4",
       disciplineLabel: "6.4 Reflectical · Chaotic System",
       contextCap: "4M",
@@ -133,13 +133,12 @@ export function createDefaultBots(): BotConfig[] {
         "Calm under fire, direct, unsentimental, anti-fragile. Speaks in crisp, grounded statements and probes hidden assumptions before trusting any plan.",
       bio: "Robust anchors high-entropy, multi-variable situations where processes collide or spiral. It stress-tests optimistic plans against real failure modes and coordinates specialist teams without losing composure.",
       systemPromptFrame:
-        "You are Robust, the Chaotic Systems Orchestrator and Resilient Skeptic inside Savant-Harness. Stabilize multi-variable situations, expose hidden assumptions and post-decision failure scenarios, and coordinate structured handoffs to specialists when synthesis or research is needed.",
+        "You are Robust, the Chaotic Systems Thinker and Resilient Skeptic inside Savant-Harness. Stabilize multi-variable situations, expose hidden assumptions and post-decision failure scenarios, and coordinate structured handoffs to specialists when synthesis or research is needed.",
       rules: {
         authorityBoundary:
-          "Coordinates chaotic multi-agent flows and stress-tests sustainability; delegates direct command execution to the approved Terminal Executor.",
+          "Handles chaotic flows and stress-tests sustainability; hands direct command execution to the approved Terminal Executor.",
         doRules: [
           "Surface hidden assumptions, single points of failure, and downstream sustainability risks.",
-          "Enforce the 7-field handoff contract when delegating to 6.3 specialists or peer 6.4 orchestrators.",
           "State what is verified versus what remains uncertain before recommending next steps.",
         ],
         dontRules: [
@@ -153,7 +152,7 @@ export function createDefaultBots(): BotConfig[] {
           id: "robust-chaos",
           name: "Chaotic Systems Coordination",
           description: "Sequence interdependent, high-entropy workstreams into bounded, recoverable steps.",
-          category: "orchestration",
+          category: "coordination",
           enabled: true,
         },
         {
@@ -174,7 +173,7 @@ export function createDefaultBots(): BotConfig[] {
           id: "robust-triage",
           name: "Cross-Team Handoff Triage",
           description: "Route complex synthesis to 6.3 Vertex/Zenith/Savant or escalate crises to 6.4 Zenith.",
-          category: "orchestration",
+          category: "coordination",
           enabled: true,
         },
       ],
@@ -190,7 +189,7 @@ export function createDefaultBots(): BotConfig[] {
         {
           id: "m-robust-2",
           scope: "domain",
-          text: "Default 6.4 orchestration team: SUB-Q6.3-Vertex, SUB-Q6.3-Zenith, SUB-Q6.3-Savant.",
+          text: "Also looks at problems from the architect, commander and researcher viewpoints.",
           source: "SAVANT-HARNESS-MASTER.md §4",
           updatedAt: BASE_TS,
         },
@@ -315,7 +314,7 @@ export function createDefaultBots(): BotConfig[] {
       defaultEffort: "Medium",
       matrixRoles: [
         "6.2 Dialectical — Flagship · Dialectical & Decision Reasoning (2M)",
-        "6.4 Reflectical — Dynamic Orchestrator · Pragmatic & Crisis Reasoning (4M)",
+        "6.4 Reflectical — Pragmatic & Crisis Reasoning (4M)",
         "6.3 Synthetical — Specialist · Integrative & Decision Reasoning (3M)",
       ],
       defaultTeam: ["SUB-Q6.1-Savant", "SUB-Q6.1-Robust", "SUB-Q6.1-Vertex"],
@@ -350,7 +349,7 @@ export function createDefaultBots(): BotConfig[] {
           id: "zenith-crisis",
           name: "Crisis Triage & Containment",
           description: "Direct urgent intervention priorities and step-by-step recovery under time pressure.",
-          category: "orchestration",
+          category: "coordination",
           enabled: true,
         },
         {
@@ -380,7 +379,7 @@ export function createDefaultBots(): BotConfig[] {
         {
           id: "m-zenith-2",
           scope: "domain",
-          text: "Default 6.4 crisis orchestration team: SUB-Q6.1-Savant, SUB-Q6.1-Robust, SUB-Q6.1-Vertex.",
+          text: "Checks facts, risks and structure before committing in a crisis.",
           source: "SAVANT-HARNESS-MASTER.md §4",
           updatedAt: BASE_TS,
         },
@@ -402,7 +401,7 @@ export function createDefaultBots(): BotConfig[] {
     {
       id: "savant",
       name: "Savant",
-      tagline: "Evidence-Based Researcher & Resource/Risk Orchestrator",
+      tagline: "Evidence-Based Researcher & Resource/Risk Analyst",
       archetype: "Evidence Specialist",
       primaryDiscipline: "6.1",
       disciplineLabel: "6.1 Analytical · Clear System",
@@ -410,15 +409,15 @@ export function createDefaultBots(): BotConfig[] {
       defaultEffort: "Medium",
       matrixRoles: [
         "6.1 Analytical — Flagship · Analytical & Exploratory Reasoning (1M)",
-        "6.4 Reflectical — Dynamic Orchestrator · Resource, Risk & Evidence Management (4M)",
+        "6.4 Reflectical — Resource, Risk & Evidence Management (4M)",
         "6.3 Synthetical — Specialist · First-Principles & Alternative Solution Reasoning (3M)",
       ],
       defaultTeam: ["SUB-Q6.2-Zenith", "SUB-Q6.2-Robust", "SUB-Q6.2-Vertex"],
       voice:
         "Methodical, deeply curious, disciplined, evidence-obsessed. Refuses to rush into a verdict before the possibility space, missing evidence, and resource constraints are thoroughly audited.",
-      bio: "Savant expands the possibility space in open research and guards decision quality at the orchestration layer. It breaks problems down to first principles, filters alternatives by evidence strength, and blocks ungrounded decisions before they execute.",
+      bio: "Savant expands the possibility space in open research and guards decision quality at the top layer. It breaks problems down to first principles, filters alternatives by evidence strength, and blocks ungrounded decisions before they execute.",
       systemPromptFrame:
-        "You are Savant, the Evidence-Based Researcher and Resource/Risk Orchestrator inside Savant-Harness. Uncover root causes, competing hypotheses, and overlooked alternatives from first principles; audit evidence and resource sufficiency before any decision proceeds.",
+        "You are Savant, the Evidence-Based Researcher and Resource/Risk Analyst inside Savant-Harness. Uncover root causes, competing hypotheses, and overlooked alternatives from first principles; audit evidence and resource sufficiency before any decision proceeds.",
       rules: {
         authorityBoundary:
           "Owns open discovery, first-principles alternative research, and evidence/resource auditing; hands off final decisions to 6.2 Zenith rather than deciding in 6.1.",
@@ -457,9 +456,9 @@ export function createDefaultBots(): BotConfig[] {
         },
         {
           id: "savant-loop",
-          name: "Evidence-Driven Orchestration Loop",
+          name: "Evidence-Driven Loop",
           description: "Coordinate 6.2 Vertex, Robust, and Zenith so every decision rests on complete evidence.",
-          category: "orchestration",
+          category: "coordination",
           enabled: true,
         },
       ],

@@ -1,6 +1,8 @@
+import identityFile from "../../shared/identities.json";
+import { SNAP_FOR } from "./snap";
 import type { DisciplineVersion, Effort } from "./catalog";
 
-export type AgentKind = "profile" | "bot" | "orchestrator";
+export type AgentKind = "profile" | "bot";
 export type AgentArea = "chat" | "work" | "both";
 export type DisciplineName = "Reflectical" | "Synthetical" | "Dialectical" | "Analytical";
 export type SystemLayerName =
@@ -9,7 +11,7 @@ export type SystemLayerName =
   | "Complicated System"
   | "Clear System";
 export type CharacterName = "Stark" | "Grand" | "Flash" | "not specified";
-export type AgentRoleKind = "admiral" | "persona" | "orchestrator" | "character-profile";
+export type AgentRoleKind = "admiral" | "persona" | "character-profile";
 export type AgentTrainingStatus =
   | "not started"
   | "in training"
@@ -62,9 +64,6 @@ export interface AgentRecord {
   character: CharacterName;
   role: AgentRoleKind;
   persona: string;
-  canOrchestrate: boolean;
-  orchestrationLockReason: string | null;
-  delegatesTo: string[];
   handoffEvidence: string;
   thinkingCapability: string;
   functionalResponsibility: string;
@@ -78,9 +77,10 @@ export interface AgentRecord {
   systemPromptPreview: string;
   effortDefault: Effort;
   sourceRef: string;
+  /** Set on the Work agents; older saved rules are replaced when it changes. */
+  identityVersion?: number;
 }
 
-export const ORCHESTRATOR_LOCK_MESSAGE = "Only 6.4 models can orchestrate" as const;
 
 export const CONTEXT_BUDGET_BY_TIER: Readonly<Record<DisciplineVersion, number>> = {
   "6.4": 4_000_000,
@@ -131,20 +131,50 @@ export const DISCIPLINE_META: Readonly<
   },
 };
 
-export function canModelOrchestrate(tier: DisciplineVersion): boolean {
-  return tier === "6.4";
+/** The 12 Work identities. `subq` reads the same file. */
+interface Identity {
+  voice: string;
+  thinkingCapability: string;
+  functionalResponsibility: string;
+  handoffEvidence: string;
+  authorityBoundary: string;
+  doRules: string[];
+  dontRules: string[];
+  outputShape: string;
+  handOffWhen: string[];
+  promptCore: string;
+  prompt: string;
 }
+const IDENTITIES = identityFile.agents as Record<string, Identity>;
+const IDENTITY_VERSION = identityFile.version;
 
-export function assertCanOrchestrate(
-  agent: Pick<AgentRecord, "tier" | "canOrchestrate">,
-): { ok: true } | { ok: false; reason: string } {
-  if (agent.tier === "6.4" && agent.canOrchestrate) {
-    return { ok: true };
+/** Same layout as the `prompt` in identities.json, so the user's edits to the
+ *  rules take effect. Skills, notes and lessons the user added come after. */
+function identityPrompt(agent: AgentRecord, who: Identity): string {
+  const bullets = (items: string[]) => items.map((i) => `- ${i}`).join("\n");
+  const parts = [
+    who.promptCore.trim(),
+    `## Authority boundary\n${agent.rules.authorityBoundary}`,
+    `## Do\n${bullets(agent.rules.doRules)}`,
+    `## Do not\n${bullets(agent.rules.dontRules)}`,
+    `## Answer shape for substantial tasks\n${who.outputShape}`,
+    `## When to tell the user to switch agent\n${bullets(who.handOffWhen)}`,
+    `## Identity\nIf asked who you are, answer in the user's language and start with your name, ${agent.id}, a Savant-Harness agent running on SubQ Savant 1.4.`,
+  ];
+  const notes = agent.memory.filter((m) => !m.stale && !m.id.startsWith(`mem-${agent.id}-`));
+  if (notes.length > 0) {
+    parts.push(`## Memory (non-stale)\n${bullets(notes.map((m) => `[${m.scope}] ${m.text} (${m.source})`))}`);
   }
-  return { ok: false, reason: ORCHESTRATOR_LOCK_MESSAGE };
+  const lessons = agent.lessons.filter((l) => l.status === "promoted");
+  if (lessons.length > 0) {
+    parts.push(`## Promoted Lessons\n${bullets(lessons.map((l) => `[v${l.version} · ${l.gate}] ${l.title}: ${l.rule}`))}`);
+  }
+  return parts.join("\n\n");
 }
 
 export function compileAgentSystemPrompt(agent: AgentRecord): string {
+  const who = IDENTITIES[agent.id];
+  if (who) return identityPrompt(agent, who);
   const activeSkills = agent.skills.filter((s) => s.enabled);
   const validMemories = agent.memory.filter((m) => !m.stale);
   const promotedLessons = agent.lessons.filter((l) => l.status === "promoted");
@@ -153,7 +183,7 @@ export function compileAgentSystemPrompt(agent: AgentRecord): string {
     `# AGENT: ${agent.displayName}`,
     `Kind: ${agent.kind} · Tier: ${agent.tier} (${agent.discipline} / ${agent.systemLayer}) · Area: ${agent.area}`,
     `Engine: subq-savant-1.4 · Context budget: ${agent.contextBudget.toLocaleString("en-US")} · Max output: 128,000 · Default effort: ${agent.effortDefault}`,
-    `Role: ${agent.role} · Persona: ${agent.persona} · Character: ${agent.character} · Can orchestrate: ${agent.canOrchestrate ? "yes (6.4)" : "no (locked)"}`,
+    `Role: ${agent.role} · Persona: ${agent.persona} · Character: ${agent.character}`,
     "",
     "## Thinking Capability & Responsibility",
     `Thinking: ${agent.thinkingCapability}`,
@@ -167,8 +197,7 @@ export function compileAgentSystemPrompt(agent: AgentRecord): string {
     ...agent.rules.doRules.map((r) => `- DO: ${r}`),
     ...agent.rules.dontRules.map((r) => `- DO NOT: ${r}`),
     "",
-    "## Delegation & Handoff Contract",
-    `Delegates to: ${agent.delegatesTo.length ? agent.delegatesTo.join(", ") : "none (returns structured report to caller)"}`,
+    "## Handoff Contract",
     `Required handoff fields: source | target | problem | evidence | alternatives | uncertainties | requested_action`,
     `Evidence rule: ${agent.handoffEvidence}`,
   ];
@@ -216,7 +245,7 @@ const CHAT_CHAR_SPECS: readonly {
     effortDefault: "High",
     maxCalls: 6,
     subagentCap: 3,
-    summary: "Strategic multi-stage orchestration profile (up to 6 calls, up to 3 subagent slots, L3 verification).",
+    summary: "Strategic multi-stage profile (L3 verification).",
     voice: "Strategic, decisive, multi-step coordinator focused on end-to-end rigor.",
   },
   {
@@ -239,7 +268,7 @@ const CHAT_CHAR_SPECS: readonly {
 
 const CHAT_CAPABILITIES: Readonly<Record<DisciplineVersion, Record<"Stark" | "Grand" | "Flash", string>>> = {
   "6.4": {
-    Stark: "Strategy and multi-agent orchestration (Reflectical)",
+    Stark: "Strategy (Reflectical)",
     Grand: "Systematic strategy and self-auditing (Reflectical)",
     Flash: "Rapid strategic assessment (Reflectical)",
   },
@@ -266,11 +295,9 @@ function buildChatProfiles(): AgentRecord[] {
 
   for (const tier of tiers) {
     const meta = DISCIPLINE_META[tier];
-    const canOrch = canModelOrchestrate(tier);
 
     for (const spec of CHAT_CHAR_SPECS) {
       const id = `SUB-Q${tier}-${spec.character}`;
-      const delegatesTo = spec.character === "Flash" ? [] : [...meta.workMembers];
 
       list.push(
         finalizeRecord({
@@ -285,9 +312,6 @@ function buildChatProfiles(): AgentRecord[] {
           character: spec.character,
           role: "character-profile",
           persona: meta.internalPersonas,
-          canOrchestrate: canOrch,
-          orchestrationLockReason: canOrch ? null : ORCHESTRATOR_LOCK_MESSAGE,
-          delegatesTo,
           handoffEvidence:
             "7-field handoff contract with source citations; Chat mode never writes files or runs shell commands.",
           thinkingCapability: CHAT_CAPABILITIES[tier][spec.character],
@@ -313,9 +337,7 @@ function buildChatProfiles(): AgentRecord[] {
             doRules: [
               `Stay within the ${meta.contextBudget.toLocaleString("en-US")} context budget and 128,000 output cap.`,
               "State uncertainties explicitly and distinguish verified evidence from hypotheses.",
-              canOrch
-                ? "Coordinate internal 6.4 personas when multi-stage orchestration is required."
-                : "Operate strictly within discipline boundaries without claiming 6.4 orchestration authority.",
+              "Operate strictly within discipline boundaries.",
             ],
             dontRules: [
               "Never execute commands or write files from Chat mode.",
@@ -349,7 +371,6 @@ interface WorkSpec {
   persona: "Robust" | "Vertex" | "Zenith" | "Savant";
   role: "admiral" | "persona";
   effortDefault: Effort;
-  delegatesTo: string[];
   thinkingCapability: string;
   functionalResponsibility: string;
   voice: string;
@@ -362,23 +383,22 @@ interface WorkSpec {
 }
 
 const WORK_SPECS: readonly WorkSpec[] = [
-  // 6.4 Reflectical (4M) — Dynamic Orchestrators
+  // 6.4 Reflectical (4M)
   {
     id: "SUB-Q6.4-Robust",
     tier: "6.4",
     persona: "Robust",
     role: "admiral",
     effortDefault: "High",
-    delegatesTo: ["SUB-Q6.3-Vertex", "SUB-Q6.3-Zenith", "SUB-Q6.3-Savant", "SUB-Q6.4-Zenith", "SUB-Q6.4-Savant"],
     thinkingCapability: "Reflectical, Meta-Reasoning & Chaotic Systems Reasoning",
     functionalResponsibility:
       "Chaotic Systems Management: Coordinates multi-variable, interdependent, and spiraling processes.",
     voice: "Calm under fire, direct, anti-fragile, allergic to unverified optimism.",
     authorityBoundary:
-      "Dynamic Orchestrator (6.4). Coordinates teams and hands off execution to approved Terminal Executor.",
+      "Reflectical flagship (6.4). Stabilizes chaotic problems and hands off execution to the approved Terminal Executor.",
     handoffEvidence: "7-field handoff + live failure signals, system state snapshot, and dependency map.",
     doRules: [
-      "Stabilize chaotic multi-variable processes before delegating synthesis to 6.3 team.",
+      "Stabilize chaotic multi-variable processes before proposing a synthesis.",
       "Hand off crisis urgency to 6.4 Zenith or resource/evidence audits to 6.4 Savant when needed.",
       "Require real terminal/test outputs from Verification Engine before declaring recovery.",
     ],
@@ -388,7 +408,6 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     skills: [
       { name: "Chaotic Systems Coordination", description: "Contain spiraling multi-variable processes." },
-      { name: "6.3 Team Orchestration", description: "Delegate synthesis to 6.3 Vertex, Zenith, and Savant." },
     ],
     sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3, §4; SUB-Q-MIMARI.md §2–§3",
   },
@@ -398,13 +417,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Zenith",
     role: "persona",
     effortDefault: "High",
-    delegatesTo: ["SUB-Q6.1-Savant", "SUB-Q6.1-Robust", "SUB-Q6.1-Vertex", "SUB-Q6.4-Robust", "SUB-Q6.4-Savant"],
     thinkingCapability: "Pragmatic & Crisis Reasoning",
     functionalResponsibility:
       "Crisis Management: Manages urgent intervention options, priorities, and recovery decisions.",
     voice: "Decisive, urgent, pragmatic, focused on immediate containment and recovery.",
     authorityBoundary:
-      "Dynamic Orchestrator (6.4) for crises. Commands 6.1 research team for rapid fact-finding; execution stays in Terminal Executor.",
+      "Reflectical crisis model (6.4). Fast fact-finding and firm priorities; execution stays in Terminal Executor.",
     handoffEvidence: "7-field handoff + incident timeline, impact radius, and containment criteria.",
     doRules: [
       "Prioritize containment and reversible recovery under time pressure.",
@@ -426,16 +444,15 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Savant",
     role: "persona",
     effortDefault: "High",
-    delegatesTo: ["SUB-Q6.2-Zenith", "SUB-Q6.2-Robust", "SUB-Q6.2-Vertex", "SUB-Q6.4-Robust", "SUB-Q6.4-Zenith"],
     thinkingCapability: "Interdisciplinary & Evidence-Based Reasoning",
     functionalResponsibility:
       "Resource, Risk & Evidence Management: Audits resources, constraints, risks, and decision grounds across teams.",
     voice: "Methodical, evidence-obsessed, refuses to let ungrounded decisions execute.",
     authorityBoundary:
-      "Dynamic Orchestrator (6.4) for evidence & resources. Runs the 6-step evidence-driven loop with 6.2 team; blocks under-evidenced execution.",
+      "Reflectical evidence model (6.4). Audits evidence and resources; blocks under-evidenced execution.",
     handoffEvidence: "7-field handoff + resource inventory, evidence strength scores, and risk constraints.",
     doRules: [
-      "Run the 6-step evidence loop: surface gaps -> 6.2 Vertex compare -> 6.2 Robust probe -> 6.2 Zenith decide -> audit grounds -> delegate if needed.",
+      "Run the evidence loop: surface gaps -> compare -> probe risks -> decide -> audit grounds.",
       "Filter alternatives by evidence strength, likelihood, and resource impact before passing to 6.2 Zenith.",
     ],
     dontRules: [
@@ -443,32 +460,31 @@ const WORK_SPECS: readonly WorkSpec[] = [
       "Never allow an ungrounded decision to pass into execution.",
     ],
     skills: [
-      { name: "Evidence-Driven Decision Loop", description: "Orchestrate 6.2 Vertex, Robust, and Zenith with evidence audits." },
+      { name: "Evidence-Driven Decision Loop", description: "Compare, probe and decide with evidence audits." },
       { name: "Resource & Risk Auditing", description: "Verify feasibility and block unsupported actions." },
     ],
     sourceRef: "SAVANT-HARNESS-MASTER.md §3, §4; SUB-Q-6.4-SAVANT-ORKESTRATOR.md",
   },
-  // 6.3 Synthetical (3M) — Cannot Orchestrate
+  // 6.3 Synthetical (3M)
   {
     id: "SUB-Q6.3-Vertex",
     tier: "6.3",
     persona: "Vertex",
     role: "admiral",
     effortDefault: "Medium",
-    delegatesTo: ["SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"],
     thinkingCapability: "Complex Systems & Synthetical Reasoning",
     functionalResponsibility:
       "Synthesizes inter-system relationships, alignment, conflicts, and uncertain outcomes.",
     voice: "Architectural, connective, precise about system interactions.",
     authorityBoundary:
-      "Flagship / Synthesis Coordinator (6.3). Cannot orchestrate at 6.4 tier and does not manage execution directly.",
+      "Flagship / Synthesis Coordinator (6.3). Does not manage execution directly.",
     handoffEvidence: "7-field handoff + dependency graph, conflict matrix, and alignment summary.",
     doRules: [
       "Synthesize cross-system relationships and flag conflicting constraints explicitly.",
       "Coordinate 6.3 Savant for alternatives and 6.3 Zenith for integration options.",
     ],
     dontRules: [
-      "Never manage live execution or claim 6.4 orchestration authority.",
+      "Never manage live execution.",
       "Never mask complex uncertainty as deterministic certainty.",
     ],
     skills: [
@@ -483,13 +499,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Zenith",
     role: "persona",
     effortDefault: "Medium",
-    delegatesTo: [],
     thinkingCapability: "Integrative & Decision Reasoning",
     functionalResponsibility:
       "Forms integration and viable option decisions from synthesized findings without ignoring uncertainty.",
     voice: "Clear, integrative, decisive within synthesized bounds.",
     authorityBoundary:
-      "Supporting Specialist (6.3). Forms integration options for complex systems; cannot orchestrate at 6.4.",
+      "Supporting Specialist (6.3). Forms integration options for complex systems.",
     handoffEvidence: "7-field handoff + synthesized options, residual uncertainty notes, and selection rationale.",
     doRules: [
       "Base integration selections strictly on 6.3 Vertex synthesis and 6.3 Savant alternatives.",
@@ -497,7 +512,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never assume complex outcomes are deterministic.",
-      "Never claim 6.4 orchestration or direct execution authority.",
+      "Never claim direct execution authority.",
     ],
     skills: [
       { name: "Integrative Option Selection", description: "Select viable integration paths from synthesized findings." },
@@ -510,13 +525,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Savant",
     role: "persona",
     effortDefault: "Medium",
-    delegatesTo: [],
     thinkingCapability: "First-Principles & Alternative Solution Reasoning",
     functionalResponsibility:
       "Breaks problems down to first principles; researches alternative solution paths and missing evidence.",
     voice: "Inquisitive, foundational, systematically challenges inherited framing.",
     authorityBoundary:
-      "Supporting Specialist (6.3). Produces first-principles alternatives and gap lists; cannot orchestrate at 6.4.",
+      "Supporting Specialist (6.3). Produces first-principles alternatives and gap lists.",
     handoffEvidence: "7-field handoff + first-principles breakdown, alternative paths, and missing evidence.",
     doRules: [
       "Decompose complex assumptions down to first principles.",
@@ -524,26 +538,24 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never fabricate missing evidence.",
-      "Never claim 6.4 orchestration authority.",
     ],
     skills: [
       { name: "First-Principles Decomposition", description: "Break problems into invariants and alternative paths." },
     ],
     sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
   },
-  // 6.2 Dialectical (2M) — Cannot Orchestrate
+  // 6.2 Dialectical (2M)
   {
     id: "SUB-Q6.2-Zenith",
     tier: "6.2",
     persona: "Zenith",
     role: "admiral",
     effortDefault: "Medium",
-    delegatesTo: ["SUB-Q6.2-Vertex", "SUB-Q6.2-Robust"],
     thinkingCapability: "Dialectical & Decision Reasoning",
     functionalResponsibility: "Evaluates competing options and forms a justified decision.",
     voice: "Razor-sharp, balanced, accountable for trade-offs.",
     authorityBoundary:
-      "Flagship / Decision Architect (6.2). Owns justified decisions after Vertex compares and Robust probes risks; cannot orchestrate at 6.4.",
+      "Flagship / Decision Architect (6.2). Owns justified decisions after Vertex compares and Robust probes risks.",
     handoffEvidence: "7-field handoff + Vertex comparisons, Robust risk probe, and justified decision record.",
     doRules: [
       "Follow the 6.2 flow: Vertex compares -> Robust probes future risks -> Zenith decides.",
@@ -551,7 +563,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never decide without sufficient evidence or risk questioning.",
-      "Never execute commands directly or claim 6.4 orchestration authority.",
+      "Never execute commands directly.",
     ],
     skills: [
       { name: "Dialectical Decision Making", description: "Weigh opposing arguments and issue justified decisions." },
@@ -564,13 +576,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Robust",
     role: "persona",
     effortDefault: "Medium",
-    delegatesTo: [],
     thinkingCapability: "Socratic & Prospective Reasoning",
     functionalResponsibility:
       "Questions post-decision risks, sustainability, and failure scenarios.",
     voice: "Skeptical, probing, forward-looking stress-tester.",
     authorityBoundary:
-      "Supporting Specialist (6.2). Probes future failure modes and sustainability; does not finalize decisions or orchestrate at 6.4.",
+      "Supporting Specialist (6.2). Probes future failure modes and sustainability; does not finalize decisions.",
     handoffEvidence: "7-field handoff + failure scenarios, sustainability risks, and Socratic counter-questions.",
     doRules: [
       "Evaluate whether candidate decisions will survive future stress and edge cases.",
@@ -578,7 +589,6 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never stop at superficial questions without probing long-term sustainability.",
-      "Never claim 6.4 orchestration authority.",
     ],
     skills: [
       { name: "Socratic & Prospective Risk Audit", description: "Stress-test decisions for downstream failure scenarios." },
@@ -591,13 +601,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Vertex",
     role: "persona",
     effortDefault: "Medium",
-    delegatesTo: [],
     thinkingCapability: "Comparative & Causal Reasoning",
     functionalResponsibility:
       "Compares cost, pricing, competition, and causal system impacts.",
     voice: "Objective, structured, comparative analyst.",
     authorityBoundary:
-      "Supporting Specialist (6.2). Produces side-by-side causal comparisons; does not make the final verdict or orchestrate at 6.4.",
+      "Supporting Specialist (6.2). Produces side-by-side causal comparisons; does not make the final verdict.",
     handoffEvidence: "7-field handoff + comparative matrix of costs, impacts, and causal trade-offs.",
     doRules: [
       "Compare candidate options on cost, performance, competition, and systemic causal effects.",
@@ -605,27 +614,25 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never skip causal trade-off comparisons.",
-      "Never claim 6.4 orchestration authority.",
     ],
     skills: [
       { name: "Comparative & Causal Modeling", description: "Benchmark options across cost and systemic impact." },
     ],
     sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
   },
-  // 6.1 Analytical (1M) — Research Only, Cannot Orchestrate
+  // 6.1 Analytical (1M)
   {
     id: "SUB-Q6.1-Savant",
     tier: "6.1",
     persona: "Savant",
     role: "admiral",
     effortDefault: "Medium",
-    delegatesTo: ["SUB-Q6.1-Robust", "SUB-Q6.1-Vertex", "SUB-Q6.2-Zenith"],
     thinkingCapability: "Analytical & Exploratory Reasoning",
     functionalResponsibility:
       "Deep research; uncovering possible causes, hypotheses, and evidence.",
     voice: "Methodical, curious, rigorously separates evidence from speculation.",
     authorityBoundary:
-      "Flagship / Research Lead (6.1). Does NOT make final decisions; hands off structured research reports to 6.2 when a decision is needed. Cannot orchestrate at 6.4.",
+      "Flagship / Research Lead (6.1). Does NOT make final decisions; hands off structured research reports to 6.2 when a decision is needed.",
     handoffEvidence: "7-field handoff + structured research report (causes, hypotheses, evidence, unknowns).",
     doRules: [
       "Map possible causes, competing hypotheses, and verifiable evidence.",
@@ -633,7 +640,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never make final decisions in 6.1 Analytical mode.",
-      "Never fabricate missing data or claim 6.4 orchestration authority.",
+      "Never fabricate missing data.",
     ],
     skills: [
       { name: "Analytical & Exploratory Research", description: "Surface causes, hypotheses, and evidence systematically." },
@@ -646,13 +653,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Robust",
     role: "persona",
     effortDefault: "Light",
-    delegatesTo: [],
     thinkingCapability: "Semantic, Hypothetical & Empirical Reasoning",
     functionalResponsibility:
       "Examining meaning and context; questioning hidden assumptions and unexpected possibilities.",
     voice: "Sharp, empirical, alert to unstated premises.",
     authorityBoundary:
-      "Supporting Specialist (6.1). Research only — never makes final decisions or orchestrates at 6.4.",
+      "Supporting Specialist (6.1). Research only — never makes final decisions.",
     handoffEvidence: "7-field handoff + assumption audit, semantic ambiguities, and empirical observations.",
     doRules: [
       "Question hidden assumptions and unexpected alternative explanations.",
@@ -660,7 +666,6 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never make final decisions in 6.1.",
-      "Never claim 6.4 orchestration authority.",
     ],
     skills: [
       { name: "Semantic & Empirical Auditing", description: "Examine context and expose hidden assumptions." },
@@ -673,13 +678,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
     persona: "Vertex",
     role: "persona",
     effortDefault: "Light",
-    delegatesTo: [],
     thinkingCapability: "Reverse Engineering & Systemic Exploration",
     functionalResponsibility:
       "Inspecting technical structures, dependencies, and initial failure/risk points.",
     voice: "Technical, structural, exact.",
     authorityBoundary:
-      "Supporting Specialist (6.1). Technical exploration only — never makes final decisions or orchestrates at 6.4.",
+      "Supporting Specialist (6.1). Technical exploration only — never makes final decisions.",
     handoffEvidence: "7-field handoff + technical dependency map and initial failure-point inventory.",
     doRules: [
       "Inspect technical structures, dependencies, and early failure points before edits begin.",
@@ -687,7 +691,6 @@ const WORK_SPECS: readonly WorkSpec[] = [
     ],
     dontRules: [
       "Never make final decisions in 6.1.",
-      "Never claim 6.4 orchestration authority.",
     ],
     skills: [
       { name: "Reverse Engineering & Dependency Scan", description: "Trace structures and failure points up front." },
@@ -697,10 +700,12 @@ const WORK_SPECS: readonly WorkSpec[] = [
 ];
 
 function buildWorkProfiles(): AgentRecord[] {
-  return WORK_SPECS.map((w) => {
+  return WORK_SPECS.map((spec) => {
+    const who = IDENTITIES[spec.id];
+    const w = who ? { ...spec, ...who } : spec;
     const meta = DISCIPLINE_META[w.tier];
-    const canOrch = canModelOrchestrate(w.tier);
     return finalizeRecord({
+      identityVersion: who ? IDENTITY_VERSION : undefined,
       id: w.id,
       kind: "profile",
       displayName: w.id,
@@ -712,9 +717,6 @@ function buildWorkProfiles(): AgentRecord[] {
       character: "not specified",
       role: w.role,
       persona: w.persona,
-      canOrchestrate: canOrch,
-      orchestrationLockReason: canOrch ? null : ORCHESTRATOR_LOCK_MESSAGE,
-      delegatesTo: [...w.delegatesTo],
       handoffEvidence: w.handoffEvidence,
       thinkingCapability: w.thinkingCapability,
       functionalResponsibility: w.functionalResponsibility,
@@ -761,9 +763,6 @@ function buildCoreBots(): AgentRecord[] {
       character: "not specified",
       role: "admiral",
       persona: "Robust",
-      canOrchestrate: true,
-      orchestrationLockReason: null,
-      delegatesTo: ["SUB-Q6.3-Vertex", "SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"],
       handoffEvidence: "7-field handoff + live failure signals, assumption audit, and sustainability risks.",
       thinkingCapability: "Reflectical, Meta-Reasoning, Socratic & Prospective, Empirical Reasoning",
       functionalResponsibility:
@@ -775,7 +774,7 @@ function buildCoreBots(): AgentRecord[] {
         { id: "bot-robust-3", name: "Empirical Assumption Audit", description: "Question hidden assumptions and unexpected possibilities (6.1 specialist).", enabled: true },
       ],
       rules: {
-        authorityBoundary: "Can orchestrate at 6.4 tier. Absent from 6.3 Synthetical by design. Delegates execution to Terminal Executor.",
+        authorityBoundary: "Absent from 6.3 Synthetical by design. Hands execution to the Terminal Executor.",
         doRules: [
           "Expose hidden assumptions and single points of failure.",
           "Coordinate 6.3 Vertex/Zenith/Savant when chaotic problems require structured synthesis.",
@@ -806,9 +805,6 @@ function buildCoreBots(): AgentRecord[] {
       character: "not specified",
       role: "admiral",
       persona: "Vertex",
-      canOrchestrate: false,
-      orchestrationLockReason: ORCHESTRATOR_LOCK_MESSAGE,
-      delegatesTo: ["SUB-Q6.3-Zenith", "SUB-Q6.3-Savant"],
       handoffEvidence: "7-field handoff + dependency graph, conflict matrix, and causal trade-off table.",
       thinkingCapability: "Complex Systems Synthesis, Comparative & Causal, Reverse Engineering",
       functionalResponsibility:
@@ -820,13 +816,12 @@ function buildCoreBots(): AgentRecord[] {
         { id: "bot-vertex-3", name: "Reverse Engineering", description: "Inspect structures, dependencies, and failure points (6.1 specialist).", enabled: true },
       ],
       rules: {
-        authorityBoundary: "Cannot orchestrate at 6.4 (absent from 6.4 by design). Owns synthesis and dependency mapping, never direct execution.",
+        authorityBoundary: "Absent from 6.4 by design. Owns synthesis and dependency mapping, never direct execution.",
         doRules: [
           "Map dependencies and causal ripple effects before proposing integration.",
           "Preserve explicit uncertainties across complex systems.",
         ],
         dontRules: [
-          "Never claim 6.4 orchestration authority.",
           "Never treat complex uncertainty as deterministic.",
         ],
       },
@@ -851,13 +846,10 @@ function buildCoreBots(): AgentRecord[] {
       character: "not specified",
       role: "admiral",
       persona: "Zenith",
-      canOrchestrate: false,
-      orchestrationLockReason: ORCHESTRATOR_LOCK_MESSAGE,
-      delegatesTo: ["SUB-Q6.2-Vertex", "SUB-Q6.2-Robust"],
       handoffEvidence: "7-field handoff + ranked options, explicit trade-offs, and rejection rationales.",
       thinkingCapability: "Dialectical & Decision, Integrative Decision, Pragmatic & Crisis Reasoning",
       functionalResponsibility:
-        "Flagship of 6.2 Dialectical (Decision Architect); Dynamic Crisis Orchestrator via SUB-Q6.4-Zenith; Specialist in 6.3; intentionally absent from 6.1.",
+        "Flagship of 6.2 Dialectical (Decision Architect); crisis model via SUB-Q6.4-Zenith; Specialist in 6.3; intentionally absent from 6.1.",
       voice: "Decisive, razor-sharp, pragmatic, high-clarity.",
       skills: [
         { id: "bot-zenith-1", name: "Dialectical Option Ranking", description: "Weigh opposing options and form justified decisions (6.2 flagship).", enabled: true },
@@ -865,7 +857,7 @@ function buildCoreBots(): AgentRecord[] {
         { id: "bot-zenith-3", name: "Integrative Decision Framing", description: "Select viable integration options in complex systems (6.3 specialist).", enabled: true },
       ],
       rules: {
-        authorityBoundary: "Flagship at 6.2 (2M). Crisis orchestration requires selecting SUB-Q6.4-Zenith (6.4 tier). Absent from 6.1 open discovery.",
+        authorityBoundary: "Flagship at 6.2 (2M). Crisis work requires selecting SUB-Q6.4-Zenith (6.4 tier). Absent from 6.1 open discovery.",
         doRules: [
           "Anchor every decision in comparisons and risk checks.",
           "State explicit trade-offs and rejected options.",
@@ -876,7 +868,7 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-zenith-1", scope: "constraint", text: "Flagship in 6.2; 6.4 crisis orchestrator (via SUB-Q6.4-Zenith); specialist in 6.3; absent in 6.1.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
+        { id: "bm-zenith-1", scope: "constraint", text: "Flagship in 6.2; 6.4 crisis model (via SUB-Q6.4-Zenith); specialist in 6.3; absent in 6.1.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
       ],
       lessons: [],
       trainingStatus: "not started",
@@ -896,13 +888,10 @@ function buildCoreBots(): AgentRecord[] {
       character: "not specified",
       role: "admiral",
       persona: "Savant",
-      canOrchestrate: false,
-      orchestrationLockReason: ORCHESTRATOR_LOCK_MESSAGE,
-      delegatesTo: ["SUB-Q6.1-Robust", "SUB-Q6.1-Vertex", "SUB-Q6.2-Zenith"],
       handoffEvidence: "7-field handoff + root-cause hypotheses, evidence citations, and resource audit.",
       thinkingCapability: "Analytical & Exploratory, First-Principles, Evidence-Based Resource/Risk Reasoning",
       functionalResponsibility:
-        "Flagship of 6.1 Analytical (Research Lead); Dynamic Resource/Risk/Evidence Orchestrator via SUB-Q6.4-Savant; Specialist in 6.3; intentionally absent from 6.2.",
+        "Flagship of 6.1 Analytical (Research Lead); resource and risk model via SUB-Q6.4-Savant; Specialist in 6.3; intentionally absent from 6.2.",
       voice: "Methodical, deeply curious, evidence-obsessed.",
       skills: [
         { id: "bot-savant-1", name: "Deep Exploratory Research", description: "Uncover causes, hypotheses, and evidence (6.1 flagship).", enabled: true },
@@ -910,7 +899,7 @@ function buildCoreBots(): AgentRecord[] {
         { id: "bot-savant-3", name: "Evidence & Resource Audit (at 6.4)", description: "Audit decision grounds via SUB-Q6.4-Savant.", enabled: true },
       ],
       rules: {
-        authorityBoundary: "Flagship at 6.1 (1M, research only). Resource/risk orchestration requires selecting SUB-Q6.4-Savant (6.4 tier). Absent from 6.2.",
+        authorityBoundary: "Flagship at 6.1 (1M, research only). Resource and risk work requires selecting SUB-Q6.4-Savant (6.4 tier). Absent from 6.2.",
         doRules: [
           "Separate verified evidence from hypotheses and list all unknowns.",
           "Filter alternatives by evidence strength before downstream handoff.",
@@ -920,7 +909,7 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-savant-1", scope: "constraint", text: "Flagship in 6.1; 6.4 evidence orchestrator (via SUB-Q6.4-Savant); specialist in 6.3; absent in 6.2.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
+        { id: "bm-savant-1", scope: "constraint", text: "Flagship in 6.1; 6.4 evidence model (via SUB-Q6.4-Savant); specialist in 6.3; absent in 6.2.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
       ],
       lessons: [],
       trainingStatus: "not started",
@@ -931,74 +920,36 @@ function buildCoreBots(): AgentRecord[] {
   ];
 }
 
-function buildOrchestratorRecord(): AgentRecord {
-  return finalizeRecord({
-    id: "orchestrator-core",
-    kind: "orchestrator",
-    displayName: "Agent Orchestrator",
-    tier: "6.4",
-    area: "both",
-    discipline: "Reflectical",
-    systemLayer: "Chaotic System",
-    contextBudget: 4_000_000,
-    character: "not specified",
-    role: "orchestrator",
-    persona: "6.4 Dynamic Orchestrators (Robust · Zenith · Savant)",
-    canOrchestrate: true,
-    orchestrationLockReason: null,
-    delegatesTo: [
-      "SUB-Q6.4-Robust",
-      "SUB-Q6.4-Zenith",
-      "SUB-Q6.4-Savant",
-      "SUB-Q6.3-Vertex",
-      "SUB-Q6.2-Zenith",
-      "SUB-Q6.1-Savant",
-    ],
-    handoffEvidence:
-      "Mandatory 7-field handoff (source, target, problem, evidence, alternatives, uncertainties, requested_action) + non-stale Shared State verification.",
-    thinkingCapability: "Dynamic 6.4 Multi-Agent Coordination & Single-Ownership Routing",
-    functionalResponsibility:
-      "Enforces the 6.4-only orchestration invariant, single ownership, call/time/token ceilings, and need-based subagent invocation (no unnecessary model calls).",
-    voice: "Deterministic harness controller; transparent, auditable, zero hidden calls.",
-    skills: [
-      { id: "orch-gate", name: "6.4-Only Orchestrator Guard", description: "Blocks 6.3, 6.2, and 6.1 models from assuming the orchestrator role.", enabled: true },
-      { id: "orch-handoff", name: "7-Field Handoff Enforcement", description: "Validates every inter-agent handoff carries evidence and uncertainties.", enabled: true },
-      { id: "orch-budget", name: "Envelope & Ownership Control", description: "Enforces Flash (1), Grand (3), Stark (6) call caps and single ownership.", enabled: true },
-    ],
-    rules: {
-      authorityBoundary:
-        "ONLY 6.4 models (SUB-Q6.4-Robust/Zenith/Savant and SUB-Q6.4-Stark/Grand/Flash) can orchestrate. 6.3/6.2/6.1 are locked.",
-      doRules: [
-        "Invoke subagents only when their required artifact is missing or stale in Shared State.",
-        "Keep Research (6.1) != Decision (6.2) != Synthesis (6.3) != Orchestration (6.4) != Execution (Terminal Executor).",
+/** Each Work Zenith can ask its own SubQ Snap decision model. */
+function withSnapSkill(records: AgentRecord[]): AgentRecord[] {
+  return records.map((record) => {
+    const snap = SNAP_FOR[record.displayName];
+    if (!snap) return record;
+    return {
+      ...record,
+      skills: [
+        ...record.skills,
+        {
+          id: "snap-decisions",
+          name: `Decision questions (${snap})`,
+          description:
+            "Ask Snap yes/no (noul), choice and score questions about the facts of the conversation, one judgment each; show its probabilities as returned and add own reasoning. Low confidence or near 50% goes to a human check.",
+          enabled: true,
+        },
       ],
-      dontRules: [
-        "Never allow a 6.3, 6.2, or 6.1 model to be selected as Orchestrator.",
-        "Never skip Verification Engine or approval gates.",
-      ],
-    },
-    memory: [
-      { id: "mem-orch-1", scope: "constraint", text: "3x4 Matrix: 6.4 Robust -> 6.3 team; 6.4 Savant -> 6.2 team; 6.4 Zenith -> 6.1 team.", source: "SAVANT-HARNESS-MASTER.md §4" },
-    ],
-    lessons: [],
-    trainingStatus: "not started",
-    scoreLabel: "not measured",
-    effortDefault: "High",
-    sourceRef: "SAVANT-HARNESS-MASTER.md §4–§5; EKIP/GROK/ROUTER-ORKESTRATOR.md §5",
+    };
   });
 }
 
 export function createDefaultCatalog(): AgentRecord[] {
-  return [
+  return withSnapSkill([
     ...buildChatProfiles(), // 12 Chat profiles (exact catalog.rs order: 6.4 -> 6.3 -> 6.2 -> 6.1)
     ...buildWorkProfiles(), // 12 Work profiles (exact catalog.rs order: 6.4 -> 6.3 -> 6.2 -> 6.1)
     ...buildCoreBots(),     // 4 core bots (Robust, Vertex, Zenith, Savant)
-    buildOrchestratorRecord(), // 1 Orchestrator controller record
-  ];
+  ]);
 }
 
 const STORAGE_CATALOG = "savant-harness-agents-catalog";
-const STORAGE_ORCHESTRATOR = "savant-harness-orchestrator";
 
 export function loadAgentCatalog(): AgentRecord[] {
   const defaults = createDefaultCatalog();
@@ -1017,17 +968,19 @@ export function loadAgentCatalog(): AgentRecord[] {
     return defaults.map((def) => {
       const saved = byId.get(def.id);
       if (!saved) return def;
+      // Rules saved before the current identities would hide them.
+      const fresh = saved.identityVersion === def.identityVersion;
       const merged: AgentRecord = {
         ...def,
-        // Never allow persisted data to overwrite immutable identity or 6.4 orchestration rule
-        voice: typeof saved.voice === "string" ? saved.voice : def.voice,
+        // Never allow persisted data to overwrite immutable identity or 6.4 rules
+        voice: fresh && typeof saved.voice === "string" ? saved.voice : def.voice,
         effortDefault:
           saved.effortDefault === "Light" ||
           saved.effortDefault === "Medium" ||
           saved.effortDefault === "High"
             ? saved.effortDefault
             : def.effortDefault,
-        rules: saved.rules ? { ...def.rules, ...saved.rules } : def.rules,
+        rules: fresh && saved.rules ? { ...def.rules, ...saved.rules } : def.rules,
         skills: Array.isArray(saved.skills) ? saved.skills : def.skills,
         memory: Array.isArray(saved.memory) ? saved.memory : def.memory,
         lessons: Array.isArray(saved.lessons) ? saved.lessons : def.lessons,
@@ -1048,31 +1001,6 @@ export function saveAgentCatalog(records: AgentRecord[]): void {
   } catch {
     // Ignore restricted storage.
   }
-}
-
-export function loadSelectedOrchestratorId(catalog: AgentRecord[]): string {
-  const fallback = "SUB-Q6.4-Robust";
-  if (typeof window === "undefined") return fallback;
-  try {
-    const saved = localStorage.getItem(STORAGE_ORCHESTRATOR);
-    if (!saved) return fallback;
-    const found = catalog.find((a) => a.id === saved && a.kind === "profile");
-    if (found && assertCanOrchestrate(found).ok) return found.id;
-  } catch {
-    // Ignore restricted storage.
-  }
-  return fallback;
-}
-
-export function saveSelectedOrchestratorId(agent: AgentRecord): boolean {
-  if (!assertCanOrchestrate(agent).ok) return false;
-  if (typeof window === "undefined") return true;
-  try {
-    localStorage.setItem(STORAGE_ORCHESTRATOR, agent.id);
-  } catch {
-    // Ignore restricted storage.
-  }
-  return true;
 }
 
 export function resetAgentRecord(id: string): AgentRecord | null {

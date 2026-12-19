@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stripInline } from "../lib/inline";
   import {
     activeThread,
     consoleState,
@@ -8,10 +9,8 @@
     hasPricing,
     openThread,
     pricingState,
-    teamSelectionState,
   } from "../lib/store.svelte";
   import { effortLabel } from "../lib/catalog";
-  import { activeSubs, effortFromApi } from "../lib/team-select";
 
   const LIMITS: Record<string, number> = { "1M": 1_048_576, "2M": 2_097_152, "3M": 3_145_728, "4M": 4_194_304 };
   const nf = new Intl.NumberFormat("en-US");
@@ -112,30 +111,8 @@
       <div class="kv"><span>User messages</span><b>{fmt(users.length)}</b></div>
       <div class="kv"><span>Assistant messages</span><b>{fmt(replies.length)}</b></div>
       <div class="kv"><span>Total cost</span><b>{#if !consoleState.engineConnected}≈ {/if}{formatUsd(totalCost)}{#if !priced} · price not set{/if}</b></div>
-      {#each replies as reply (reply.id)}
-        {#if reply.teamRun}
-          {#each reply.teamRun.steps as step, i (i)}
-            <div class="kv team-step-row"><span>{step.agent} · {step.phase}</span><b>{step.status} · {(step.tokIn + step.tokOut + step.tokReason).toLocaleString("en-US")} tok · {dur(step.ms)}</b></div>
-          {/each}
-        {/if}
-      {/each}
     </section>
 
-    <h3 class="ctx-h">Team (Work)</h3>
-    <section class="ctx-sec">
-      {#if teamSelectionState.work.orchestrator}
-        <div class="kv"><span>Orchestrator</span><b>{teamSelectionState.work.orchestrator} ({effortFromApi(teamSelectionState.work.orchEffortApi).label})</b></div>
-        {#each activeSubs(teamSelectionState.work.team) as sub, i (sub.id)}
-          <div class="kv"><span>Sub-agent {i + 1}</span><b>{sub.id} ({effortFromApi(sub.effortApi).label})</b></div>
-        {/each}
-        {#if activeSubs(teamSelectionState.work.team).length === 0}
-          <div class="kv"><span>Sub-agents</span><b>All Off — single orchestrator call</b></div>
-        {/if}
-      {:else}
-        <div class="kv"><span>Model</span><b>{teamSelectionState.work.singleModel} ({effortFromApi(teamSelectionState.work.singleEffortApi).label})</b></div>
-        <div class="kv"><span>Orchestrator</span><b>Off</b></div>
-      {/if}
-    </section>
 
     <h3 class="ctx-h">Timenizer</h3>
     <div class="stopwatch">
@@ -171,7 +148,7 @@
             <span class="who">{m.sender === "user" ? "user" : "assistant"}</span>
             <span class="meta">{m.model} · {effortLabel(m.effort)}{#if m.sender !== "user"} · {fmt(m.tokIn ?? 0)} in / {fmt(m.tokOut ?? 0)} out · {dur(m.ms ?? 0)}{/if}</span>
             <span class="when">{tm(m.at)}</span>
-            <span class="txt">{m.text.length > 90 ? m.text.slice(0, 90) + "…" : m.text}</span>
+            <span class="txt">{stripInline(m.text).length > 90 ? stripInline(m.text).slice(0, 90) + "…" : stripInline(m.text)}</span>
           </li>
         {/each}
       </ol>

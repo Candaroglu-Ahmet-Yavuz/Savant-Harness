@@ -1,6 +1,6 @@
 # Savant-Harness
 
-A long-context desktop and terminal workspace for orchestrating specialist profiles on SubQ Savant 1.4.
+A long-context desktop and terminal workspace for working with specialist profiles on SubQ Savant 1.4.
 
 <p align="center"><img src="docs/screenshots/01-night-chat.jpg" alt="Savant-Harness desktop app in the Night theme: chat, sidebar, model picker and the Context panel" width="100%"></p>
 
@@ -8,7 +8,7 @@ A long-context desktop and terminal workspace for orchestrating specialist profi
 
 Savant-Harness is the product: a harness around a swappable engine. The current engine is **SubQ Savant 1.4**, exposed as `subq-savant-1.4` through an OpenAI-compatible API at `https://api.subq.ai/v1`.
 
-The harness owns context management, profile selection, orchestration, handoffs, token and cost reporting, and the desktop and CLI surfaces. The model is the engine underneath.
+The harness owns context management, profile selection, token and cost reporting, and the desktop and CLI surfaces. The model is the engine underneath.
 
 The 24 profiles in this repository are harness profiles running on one real engine. They are not 24 separately trained models. No benchmark results exist yet.
 
@@ -16,7 +16,7 @@ The 24 profiles in this repository are harness profiles running on one real engi
 
 SubQ Savant 1.4 has a **4M-token context window** and a **128K maximum output**. Savant-Harness is built to use that window for whole-work evidence: contracts, incident logs, code trees, design documents, and prior decisions can stay in context together instead of being reduced to a few retrieved fragments.
 
-Long context is not memory by itself. The harness decides what stays, what is summarized, and what a sub-agent receives. The goal is simple: keep the evidence that matters in front of the model, and keep the model's answer traceable to that evidence.
+Long context is not memory by itself. The harness decides what stays and what is summarized. The goal is simple: keep the evidence that matters in front of the model, and keep the model's answer traceable to that evidence.
 
 ## Savant intelligence
 
@@ -24,7 +24,7 @@ SubQ Savant 1.4 is the engine inside Savant-Harness: a **4M-token context window
 
 Inside the harness it works on whole bodies of evidence at once: document sets, code trees, incident logs and earlier decisions stay in context together instead of being reduced to a few retrieved fragments. Answers stay traceable to that evidence, so a claim can be checked against the material it came from.
 
-On the 6.4 profiles it also orchestrates: it plans, delegates to sub-agents that each carry their own context and effort, and writes the final answer from the handoffs they return.
+Each of the 12 agents gives it a different way of working, from opening an investigation to deciding, synthesizing and auditing.
 
 ## 7.1B tokens in 30 days
 
@@ -43,7 +43,7 @@ On December 19, 2026, our SubQ console showed **7.1B tokens** across **9.4K requ
 | Chat profile vs Work model | Chat profile: `SUB-Q6.<generation>-<Stark\|Grand\|Flash>`. Work model: `SUB-Q6.<generation>-<Persona>`. Both are harness profiles, not separate base models. |
 | Generation | 6.1 Analytical (Open System, 1M) · 6.2 Dialectical (Complicated System, 2M) · 6.3 Synthetical (Complex System, 3M) · 6.4 Reflectical (Chaotic System, 4M) |
 | Admiral (`*`) | The admiral of a generation: `SUB-Q6.4-Robust*`, `SUB-Q6.3-Vertex*`, `SUB-Q6.2-Zenith*`, `SUB-Q6.1-Savant*` |
-| Effort | **Low / High / Max**, mapped to API `reasoning_effort` `low / high / max`. Default: **Max**. |
+| Effort | **Low / High / Max**, mapped to API `reasoning_effort` `low / high / max`. Work: you choose (default **Max**). Chat: set by the profile (Stark = Max, Grand = High, Flash = Low). |
 
 ## The 24 profiles
 
@@ -118,7 +118,7 @@ Savant is the evidence-obsessed researcher. It is good at forming competing hypo
 | 6.1 | Analytical | Opens the investigation: research, hypotheses and evidence | Open System | 1M |
 | 6.2 | Dialectical | Weighs opposing options and forms the reasoned decision | Complicated System | 2M |
 | 6.3 | Synthetical | Turns separate findings into one coherent picture | Complex System | 3M |
-| 6.4 | Reflectical | Coordinates the team and reasons about its own reasoning | Chaotic System | 4M |
+| 6.4 | Reflectical | Looks over the whole and reasons about its own reasoning | Chaotic System | 4M |
 
 These are character profiles on one engine, not separately trained models.
 
@@ -126,9 +126,9 @@ These are character profiles on one engine, not separately trained models.
 
 | Model | Generation | Discipline | Context | Role |
 |---|---:|---|---:|---|
-| `SUB‑Q6.4‑Robust*` | 6.4 | Reflectical | 4M | Orchestrator: chaotic systems |
-| `SUB‑Q6.4‑Zenith` | 6.4 | Reflectical | 4M | Orchestrator: crisis management |
-| `SUB‑Q6.4‑Savant` | 6.4 | Reflectical | 4M | Orchestrator: resource, risk and evidence |
+| `SUB‑Q6.4‑Robust*` | 6.4 | Reflectical | 4M | Admiral; chaotic systems |
+| `SUB‑Q6.4‑Zenith` | 6.4 | Reflectical | 4M | Crisis management |
+| `SUB‑Q6.4‑Savant` | 6.4 | Reflectical | 4M | Resource, risk and evidence |
 | `SUB‑Q6.3‑Vertex*` | 6.3 | Synthetical | 3M | Admiral; synthesis coordinator |
 | `SUB‑Q6.3‑Zenith` | 6.3 | Synthetical | 3M | Integration and decision support |
 | `SUB‑Q6.3‑Savant` | 6.3 | Synthetical | 3M | First-principles and alternative solutions |
@@ -143,7 +143,7 @@ Each generation deliberately omits one persona: 6.4 omits Vertex, 6.3 omits Robu
 
 ### Chat profiles (12)
 
-Chat profiles are orchestration profiles, not separate base models. Stark is strategic, Grand is systematic, and Flash is rapid. Context windows follow the generation: 6.4 = 4M, 6.3 = 3M, 6.2 = 2M, 6.1 = 1M. Effort is chosen separately (Low / High / Max).
+Chat profiles are character profiles, not separate base models. Stark is strategic, Grand is systematic, and Flash is rapid. Context windows follow the generation: 6.4 = 4M, 6.3 = 3M, 6.2 = 2M, 6.1 = 1M. Each family has its own effort: Stark runs at Max, Grand at High, Flash at Low.
 
 | Generation | Stark | Grand | Flash |
 |---|---|---|---|
@@ -153,56 +153,28 @@ Chat profiles are orchestration profiles, not separate base models. Stark is str
 | 6.1 | `SUB-Q6.1-Stark` | `SUB-Q6.1-Grand` | `SUB-Q6.1-Flash` |
 
 <p align="center"><img src="docs/screenshots/03-model-picker.jpg" alt="Model picker grouped by generation 6.4, 6.3, 6.2 and 6.1" width="100%"></p>
-<p align="center"><sub>The model picker: four generations, 4M to 1M context, effort set separately (Low / High / Max).</sub></p>
+<p align="center"><sub>The model picker: four generations, 4M to 1M context.</sub></p>
 
-## Orchestration
+## Working with the agents
 
-Only the three **6.4** Work models can orchestrate. A 6.3, 6.2, or 6.1 model runs as a direct specialist call. The orchestrator is chosen by the problem's management need, not by version rank alone.
+One agent answers one message. The app and `subq` do not call a second agent on their own: you switch agents in the same conversation and the next one reads what came before.
 
-### Default teams
+| Workflow | Steps |
+|---|---|
+| Decision | 6.1 Savant → 6.2 Vertex → 6.2 Robust → 6.2 Zenith → 6.4 Savant |
+| Incident | 6.4 Zenith → 6.1 Vertex → 6.1 Robust → 6.4 Zenith |
+| Integration | 6.3 Vertex → 6.3 Savant → 6.3 Zenith |
 
-| Orchestrator | Management focus | Default sub-agents |
-|---|---|---|
-| `SUB‑Q6.4‑Robust` | Chaotic systems | 6.3 Vertex, 6.3 Zenith, 6.3 Savant |
-| `SUB‑Q6.4‑Zenith` | Crisis management | 6.1 Savant, 6.1 Robust, 6.1 Vertex |
-| `SUB‑Q6.4‑Savant` | Resource and risk | 6.2 Zenith, 6.2 Robust, 6.2 Vertex |
+[Using the 12 agents](docs/USING-THE-AGENTS.md) explains which agent to ask, which effort to use and how to write the request. Full profiles are in [Savant Agents](Savant%20Agents/README.md).
 
-### The 6.4 Savant evidence loop
-
-| Step | Owner | Output |
-|---:|---|---|
-| 1 | `SUB‑Q6.4‑Savant` | Expose the problem, resources and gaps |
-| 2 | `SUB‑Q6.2‑Vertex` | Compare effects, costs and risks |
-| 3 | `SUB‑Q6.2‑Robust` | Question uncertainties and future risks |
-| 4 | `SUB‑Q6.2‑Zenith` | Form the reasoned solution decision |
-| 5 | `SUB‑Q6.4‑Savant` | Audit evidence and resource adequacy |
-| 6 | `SUB‑Q6.4‑Savant` | Delegate to 6.4 Robust or Zenith when needed |
-
-### Handoff contract
-
-Every handoff carries: `source`, `target`, `problem`, `evidence`, `alternatives`, `uncertainties`, `requested_action`.
-
-### Call limit
-
-A team run is capped at **3 sub-agents** and **5 API calls** per user message: one planning call, up to three sub-agent calls, and one final synthesis call. If a step fails, it is marked failed and the run continues with the handoff notes that are available.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/04-orchestrator-picker.jpg" alt="Orchestrator and three sub-agent slots, each with its own effort"></td>
-<td width="50%"><img src="docs/screenshots/06-agents-locked.jpg" alt="Agents page: only 6.4 models can orchestrate; the rest are locked"></td>
-</tr>
-<tr>
-<td align="center"><sub>Orchestrator plus up to three sub-agents, each with its own effort.</sub></td>
-<td align="center"><sub>Only 6.4 models can orchestrate; every other profile is locked.</sub></td>
-</tr>
-</table>
+The three Zenith agents can consult SubQ's Snap decision models on judgment questions (6.2 → `subq-snap-1.1`, 6.3 → `subq-snap-1.2`, 6.4 → `subq-snap-1.3`). The probabilities are shown as returned, followed by the agent's own reasoning.
 
 ## Harness layers
 
 | Layer | Responsibility | Status |
 |---|---|---|
-| Task Router | Classify the task; select discipline, profile and orchestrator. | Planned |
-| Agent Orchestrator | Call the admiral and needed sub-agents; enforce ownership, time, cost and handoff limits. | Implemented |
+| Task Router | Classify the task; select discipline and profile. | Planned |
+| Runner | Run one request for one agent. | Stub in `harness-core`; the app and CLI call the engine directly |
 | Shared State | Store file findings, errors, decisions, KPI/OKR targets and test results. | Planned |
 | Terminal Executor | Run approved commands and code changes. | Partial: `subq` `/do` runs approval-gated tools in the project folder; an isolated sandbox is planned |
 | Verification Engine | Verify the solution with real terminal output and independent tests. | Planned |
@@ -229,49 +201,26 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 </tr>
 </table>
 
-- Chat and Work areas.
-- Light and Night themes.
-- Model picker grouped by generation, with **Low / High / Max** effort.
-- Orchestrator plus up to three sub-agent slots; only 6.4 models can be orchestrator.
-- Real connection to SubQ Savant 1.4.
-- API key stored in the system keyring, never in files.
-- Connect and disconnect in Settings.
-- Team run: the orchestrator plans, up to three sub-agents answer in turn with their own identity, and the orchestrator writes the final answer.
+- Chat and Work areas, with replies that appear as they are written.
+- Chat split into two, three or four panes, and **Broadcast** to send one message to all of them. Right-click a pane to split east, west, north or south, zoom it or close it.
+- A message box that grows as you type, with pictures placed inside the text where you drop them.
+- Model picker grouped by family in Chat and by generation in Work, with **Low / High / Max** effort.
+- Snap decision questions for the Zenith agents in Work.
+- Real connection to SubQ Savant 1.4; the app keeps your API key in the system keyring.
 - Per-reply metrics: input, cached, output and reasoning tokens; latency; cost at $0.10 input, $0.01 cached and $0.50 output per 1M tokens.
 - Context panel with Tokenizer and the Timenizer stopwatch.
 - Dashboard, Calendar, Projects, and a Subagents page with 12 agents and 4 persona bots.
-- File and photo attachment UI. Files are not uploaded; they are shown locally only.
+- Attachments are shown locally only; they are not uploaded.
 
 ## CLI
 
-The `subq` command is a Rust binary of about 1.3 MB with a full-screen terminal UI.
+The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal UI.
 
-<p align="center"><img src="docs/screenshots/08-cli.jpg" alt="The subq full-screen terminal UI with the 12 Work models and the orchestrator and sub-agent picker" width="100%"></p>
-<p align="center"><sub>The full-screen <code>subq</code> terminal: 12 models, orchestrator and three sub-agent slots.</sub></p>
-
-- Commands: `/connect`, `/status`, `/models`, `/orchestrator`, `/subagents`, `/use`, `/effort`, `/sub`, `/team`, `/usage`, `/do`.
+- Commands: `/connect`, `/status`, `/models`, `/use`, `/effort`, `/info`, `/usage`, `/do`, `/help`.
+- Replies appear as they are written, and the mouse wheel scrolls the conversation.
+- The three Zenith agents can consult Snap here too.
 - `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 16 model calls.
-- The same live team run as the desktop app.
-- `subq models|orchestrator|subagents` with `--json`.
-
-Example session (real output from a live run; sub-agent steps abridged):
-
-```text
-$ subq
-SUB-Q6.4-Robust › /use SUB-Q6.4-Savant
-Active model -> SUB-Q6.4-Savant (4M · Effort Max)
-  Default sub-agent team: SUB-Q6.2-Zenith, SUB-Q6.2-Robust, SUB-Q6.2-Vertex
-SUB-Q6.4-Savant › Should a small startup self-host its database or use a managed service?
-
-▸ SUB-Q6.4-Savant … working (planning)
-  ✓ SUB-Q6.4-Savant (planning) · 8.10 s · 1142 tok
-▸ SUB-Q6.2-Vertex … working (sub-agent)
-  ✓ SUB-Q6.2-Vertex (sub-agent) · 9.62 s · 1174 tok
-  ...
-▸ SUB-Q6.4-Savant … working (final)
-  ✓ SUB-Q6.4-Savant (final) · 4.36 s · 1632 tok
-Team total (live): 5 steps · in 4295 · cache 0 · out 1251 · reasoning 1430 · total 6976 tok · 39.90 s · $0.0018
-```
+- `subq models` lists the 12 Work agents (`--area chat` for the Chat profiles).
 
 ## Quick start
 
@@ -314,44 +263,33 @@ export SUBQ_API_KEY=...
 | `konsol-app/` | Desktop application: Svelte 5 frontend, Rust Tauri backend, harness core |
 | `cli/` | Rust CLI and full-screen TUI (`subq`) |
 | `EN/` | English design documentation |
-| `Savant Agents/` | Per-agent files |
+| `Savant Agents/` | The 12 agent profiles, their shared rules and the test plan |
 | `AI agents/` | Agent design material |
 | `Savant Memory/` | Memory design material |
-| `docs/screenshots/` | Screenshots used in this README |
+| `docs/` | [How to use the agents](docs/USING-THE-AGENTS.md), [roadmap](docs/ROADMAP.md) and screenshots |
+| `docs/design/` | Early design documents: the SUB-Q ecosystem, Chat/Work and Code/CLI models, harness and memory architecture |
 | `packaging/` | Install scripts, including `install-user.sh` |
 
 ## Honest limits
 
 - The 24 profiles are harness profiles on one engine. They are not 24 trained models. No benchmark results exist yet.
-- Snap models are available on the account but are not used yet.
+- A reply cut off at the output limit is not flagged yet.
 - Files and photos selected in the desktop app are not uploaded. They are shown locally only.
 - Persistent chat history across restarts is not implemented.
 - `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The independent Verification Engine and Optimization Engine are planned.
-- The `subq memory` commands, Snap decision-model integration, agent training/teacher loop, and account sign-in are planned.
+- The `subq memory` commands, agent training/teacher loop, and account sign-in are planned.
 - Agents are currently slots with identity and a system prompt, not trained models.
 - The engine window is 4M tokens; maximum output is 128K tokens.
 
 ## Roadmap
 
-| Item | Status |
-|---|---|
-| Terminal Executor: approval-gated tools in the project folder (`/do`) | Implemented in `subq` (CLI only) |
-| Terminal Executor: isolated sandbox and desktop-app support | Planned |
-| Independent Verification Engine | Planned |
-| Optimization Engine | Planned |
-| Persistent chat history across restarts | Planned |
-| Snap decision-model integration | Planned |
-| `subq memory` commands | Planned |
-| Agent training / teacher loop | Planned |
-| Account sign-in | Planned |
-
-No dates are promised. Working scope comes before broad but incomplete claims.
+What to fix first and what comes next, checked against the code: [docs/ROADMAP.md](docs/ROADMAP.md). No dates are promised. Working scope comes before broad but incomplete claims.
 
 ## How this README was written
 
 Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-token prompt containing the project's design documents and a fact sheet, and a 9,940-token answer (7,063 of them reasoning). The example session, wording details and the screenshots were added by hand before commit.
 
-Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand.
+Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand. Later changes to the app and CLI were then reflected here with other tools.
 
 ## License
 

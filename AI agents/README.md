@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 # AI agents
 
 Design and reference documents for the Savant-Harness agents. Harness = teacher; agents = conscious layer; **SubQ Savant 1.4** = subconscious engine. All profiles are harness profiles on one real engine, not separately trained models.

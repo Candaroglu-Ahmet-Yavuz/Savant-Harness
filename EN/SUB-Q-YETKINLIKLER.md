@@ -1,3 +1,5 @@
+> **Note:** this is a design document. The automatic orchestrator it describes was removed from the app and `subq`; one agent answers one message.
+
 I reviewed the specification. The names, ordering, and 4×3 matrix of the 12 models are accurate. However, some of the earlier thinking-capability descriptions contradict or fall short of the architecture we later developed.
 
 In particular, the older descriptions for 6.4-Savant, 6.3-Zenith, 6.2-Robust, and 6.1-Vertex need to be updated.

@@ -17,6 +17,9 @@ const MODELS_URL: &str = "https://api.subq.ai/v1/models";
 const CHAT_URL: &str = "https://api.subq.ai/v1/chat/completions";
 const ENGINE_MODEL: &str = "subq-savant-1.4";
 const MAX_TOKENS: u64 = 128_000;
+const DECIDE_URL: &str = "https://api.subq.ai/v1/systemone";
+/// The decision models the Zenith profiles may call.
+const SNAP_MODELS: [&str; 3] = ["subq-snap-1.1", "subq-snap-1.2", "subq-snap-1.3"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +152,8 @@ fn http_error_message(status: u16, _body: &str) -> String {
     match status {
         401 => "Invalid API key (401). Check the key and try again.".into(),
         429 => "Rate limit reached (429). Please wait and try again.".into(),
+        402 => "Insufficient SubQ credits (402).".into(),
+        403 => "This API key cannot use that model (403).".into(),
         0 => "Network error: cannot reach SubQ API. Check your connection.".into(),
         _ => format!("SubQ API error (HTTP {status})."),
     }
@@ -361,6 +366,138 @@ pub fn disconnect_key() -> Result<EngineStatus, String> {
     Ok(EngineStatus { connected: false, masked: None })
 }
 
+/// One Decisions API call. `payload` is the JSON object `{"state":..,"questions":..}`
+/// built by the app; the model is checked here and nothing is stored by SubQ.
+pub fn decide(model: &str, payload: &str) -> Result<String, String> {
+    if !SNAP_MODELS.contains(&model) {
+        return Err(format!("Unknown decision model: {model}"));
+    }
+    let rest = payload
+        .trim()
+        .strip_prefix('{')
+        .ok_or_else(|| "The decision request is not a JSON object.".to_string())?;
+    let key = lookup_key().ok_or_else(|| "Engine not connected. Add your API key first.".to_string())?;
+    let body = format!("{{\"model\":\"{model}\",\"store\":false,{rest}");
+    let (_, resp) = curl_call(&key, DECIDE_URL, Some(&body))?;
+    Ok(resp)
+}
+
+/// Reads the server-sent events of a streamed reply. Returns the text, the last
+/// usage block, any other output (an error body) and the HTTP status.
+fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) -> (String, ChatUsage, String, u16) {
+    let (mut text, mut other, mut status) = (String::new(), String::new(), 0);
+    let mut usage = ChatUsage { prompt: 0, completion: 0, cached: 0, reasoning: 0 };
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        if let Some(code) = line.strip_prefix("__HTTP__") {
+            status = code.trim().parse().unwrap_or(0);
+        } else if let Some(data) = line.strip_prefix("data:") {
+            let Ok(event) = serde_json::from_str::<serde_json::Value>(data.trim()) else { continue };
+            let u = &event["usage"];
+            if u.is_object() {
+                let n = |v: &serde_json::Value| v.as_u64().unwrap_or(0);
+                usage = ChatUsage {
+                    prompt: n(&u["prompt_tokens"]),
+                    completion: n(&u["completion_tokens"]),
+                    cached: n(&u["prompt_tokens_details"]["cached_tokens"]),
+                    reasoning: n(&u["completion_tokens_details"]["reasoning_tokens"]),
+                };
+            }
+            if let Some(piece) = event["choices"][0]["delta"]["content"].as_str() {
+                if !piece.is_empty() {
+                    text.push_str(piece);
+                    on_delta(piece);
+                }
+            }
+        } else if !line.is_empty() && other.len() < 4096 {
+            other.push_str(&line);
+        }
+    }
+    (text, usage, other, status)
+}
+
+/// Like `send_chat`, but each piece of the answer is handed to `on_delta` as it
+/// arrives.
+pub fn send_chat_stream(
+    effort_api: &str,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u64,
+    on_delta: &mut dyn FnMut(&str),
+) -> Result<ChatReply, String> {
+    let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
+    let key = lookup_key().ok_or_else(|| "Engine not connected. Add your API key first.".to_string())?;
+    let reasoning = match effort_api {
+        "low" | "high" | "max" => effort_api,
+        _ => "high",
+    };
+    let mut turns = Vec::new();
+    if !system.trim().is_empty() {
+        turns.push(serde_json::json!({"role": "system", "content": system}));
+    }
+    turns.extend(messages.iter().map(|m| {
+        let role = if m.role == "assistant" { "assistant" } else { "user" };
+        serde_json::json!({"role": role, "content": m.content})
+    }));
+    let body = serde_json::json!({
+        "model": ENGINE_MODEL, "reasoning_effort": reasoning, "max_tokens": max_tokens,
+        "messages": turns, "stream": true, "stream_options": {"include_usage": true},
+    })
+    .to_string();
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("savant-subq-stream-{}-{stamp}.json", std::process::id()));
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(&path)
+            .and_then(|mut f| f.write_all(body.as_bytes()))
+            .map_err(|_| "Could not write the request temp file.".to_string())?;
+    }
+
+    let started = Instant::now();
+    let result = (|| {
+        let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
+        let mut child = Command::new(&curl_bin)
+            .args(["-sS", "-N", "--max-time", "600", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+            .arg(format!("@{}", path.display()))
+            .arg(CHAT_URL)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Network error: cannot start curl.".to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let header = format!("Authorization: Bearer {key}\nContent-Type: application/json\n");
+            stdin
+                .write_all(header.as_bytes())
+                .map_err(|_| "Network error: cannot write request headers.".to_string())?;
+        }
+        let stdout = child.stdout.take().ok_or_else(|| "curl gave no output.".to_string())?;
+        let reply = read_events(std::io::BufReader::new(stdout), on_delta);
+        let done = child.wait().map_err(|_| "Network error: request failed.".to_string())?;
+        Ok::<_, String>((reply, done.success()))
+    })();
+    let _ = std::fs::remove_file(&path);
+
+    let ((text, usage, other, status), ok) = result?;
+    if status != 0 && status != 200 {
+        return Err(http_error_message(status, &other));
+    }
+    if !ok || status != 200 || text.is_empty() {
+        return Err("Network error: the reply was cut off.".to_string());
+    }
+    Ok(ChatReply { text, usage, ms: started.elapsed().as_millis() as u64 })
+}
+
 pub fn send_chat(
     effort_api: &str,
     system: &str,
@@ -425,6 +562,17 @@ mod tests {
         assert_eq!(extract_number(body, "prompt_tokens"), 12);
         assert_eq!(extract_number(body, "cached_tokens"), 3);
         assert_eq!(extract_number(body, "reasoning_tokens"), 2);
+    }
+
+    #[test]
+    fn reads_streamed_pieces() {
+        let feed = "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"haba\"}}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\ndata: [DONE]\n\n__HTTP__200";
+        let mut seen = Vec::new();
+        let (text, usage, _, status) = read_events(feed.as_bytes(), &mut |p| seen.push(p.to_string()));
+        assert_eq!(seen, ["Mer", "haba"]);
+        assert_eq!((text.as_str(), usage.prompt, status), ("Merhaba", 7, 200));
     }
 
     #[test]
