@@ -49,6 +49,31 @@ On December 19, 2026, our SubQ console showed **7.1B tokens** across **9.4K requ
 
 There are 12 Work models (agents) and 12 Chat profiles. All run on the same engine.
 
+### Conscious and subconscious
+
+<p align="center"><img src="docs/screenshots/10-conscious-subconscious.jpg" alt="Four brain diagrams: the conscious layer is Vertex, Zenith, Robust or Savant, and the subconscious in all four is SubQuadratic" width="100%"></p>
+<p align="center"><sub>Four conscious characters, one shared engine underneath.</sub></p>
+
+The conscious layer is the four characters Robust, Vertex, Zenith and Savant; the subconscious under all of them is the same SubQuadratic engine, SubQ Savant 1.4. Each generation has three of the four characters, which gives the 12 Work models.
+
+| Character | Traits | Voice | 6.4 | 6.3 | 6.2 | 6.1 |
+|---|---|---|---|---|---|---|
+| Robust | Resilient skeptic: stress-tests every optimistic assumption | Calm under fire, direct, unsentimental | ★ | | ✓ | ✓ |
+| Vertex | Structural architect: maps dependencies and trade-offs | Precise, architectural, composed | | ★ | ✓ | ✓ |
+| Zenith | Decisive commander: ranks options and commits to a path | Decisive, razor-sharp, pragmatic | ✓ | ✓ | ★ | |
+| Savant | Evidence-obsessed researcher: audits resources and risk | Methodical, curious, disciplined | ✓ | ✓ | | ★ |
+
+`✓` marks membership in the generation; `★` marks the admiral.
+
+| Generation | Discipline | What it does | System | Context |
+|---|---|---|---|---|
+| 6.1 | Analytical | Opens the investigation: research, hypotheses and evidence | Open System | 1M |
+| 6.2 | Dialectical | Weighs opposing options and forms the reasoned decision | Complicated System | 2M |
+| 6.3 | Synthetical | Turns separate findings into one coherent picture | Complex System | 3M |
+| 6.4 | Reflectical | Coordinates the team and reasons about its own reasoning | Chaotic System | 4M |
+
+These are character profiles on one engine, not separately trained models.
+
 ### Work models (12)
 
 | Model | Generation | Discipline | Context | Role |
