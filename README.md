@@ -126,18 +126,18 @@ These are character profiles on one engine, not separately trained models.
 
 | Model | Generation | Discipline | Context | Role |
 |---|---:|---|---:|---|
-| `SUB-Q6.4-Robust*` | 6.4 | Reflectical | 4M | Orchestrator: chaotic systems |
-| `SUB-Q6.4-Zenith` | 6.4 | Reflectical | 4M | Orchestrator: crisis management |
-| `SUB-Q6.4-Savant` | 6.4 | Reflectical | 4M | Orchestrator: resource, risk and evidence |
-| `SUB-Q6.3-Vertex*` | 6.3 | Synthetical | 3M | Admiral; synthesis coordinator |
-| `SUB-Q6.3-Zenith` | 6.3 | Synthetical | 3M | Integration and decision support |
-| `SUB-Q6.3-Savant` | 6.3 | Synthetical | 3M | First-principles and alternative solutions |
-| `SUB-Q6.2-Zenith*` | 6.2 | Dialectical | 2M | Admiral; decision architect |
-| `SUB-Q6.2-Robust` | 6.2 | Dialectical | 2M | Prospective risk and sustainability |
-| `SUB-Q6.2-Vertex` | 6.2 | Dialectical | 2M | Comparative and causal analysis |
-| `SUB-Q6.1-Savant*` | 6.1 | Analytical | 1M | Admiral; research lead |
-| `SUB-Q6.1-Robust` | 6.1 | Analytical | 1M | Semantic, hypothetical and empirical inquiry |
-| `SUB-Q6.1-Vertex` | 6.1 | Analytical | 1M | Reverse engineering and systemic exploration |
+| `SUB‑Q6.4‑Robust*` | 6.4 | Reflectical | 4M | Orchestrator: chaotic systems |
+| `SUB‑Q6.4‑Zenith` | 6.4 | Reflectical | 4M | Orchestrator: crisis management |
+| `SUB‑Q6.4‑Savant` | 6.4 | Reflectical | 4M | Orchestrator: resource, risk and evidence |
+| `SUB‑Q6.3‑Vertex*` | 6.3 | Synthetical | 3M | Admiral; synthesis coordinator |
+| `SUB‑Q6.3‑Zenith` | 6.3 | Synthetical | 3M | Integration and decision support |
+| `SUB‑Q6.3‑Savant` | 6.3 | Synthetical | 3M | First-principles and alternative solutions |
+| `SUB‑Q6.2‑Zenith*` | 6.2 | Dialectical | 2M | Admiral; decision architect |
+| `SUB‑Q6.2‑Robust` | 6.2 | Dialectical | 2M | Prospective risk and sustainability |
+| `SUB‑Q6.2‑Vertex` | 6.2 | Dialectical | 2M | Comparative and causal analysis |
+| `SUB‑Q6.1‑Savant*` | 6.1 | Analytical | 1M | Admiral; research lead |
+| `SUB‑Q6.1‑Robust` | 6.1 | Analytical | 1M | Semantic, hypothetical and empirical inquiry |
+| `SUB‑Q6.1‑Vertex` | 6.1 | Analytical | 1M | Reverse engineering and systemic exploration |
 
 Each generation deliberately omits one persona: 6.4 omits Vertex, 6.3 omits Robust, 6.2 omits Savant, and 6.1 omits Zenith.
 
