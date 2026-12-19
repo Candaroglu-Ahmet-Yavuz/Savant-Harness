@@ -182,8 +182,8 @@ pub fn answer(
     };
 
     let mut turns: Vec<ChatMessage> = history.to_vec();
-    turns.push(ChatMessage { role: "user".into(), content: text.to_string() });
-    turns.push(ChatMessage { role: "assistant".into(), content: first.content.clone() });
+    turns.push(ChatMessage { role: "user".into(), content: text.to_string(), agent: None });
+    turns.push(ChatMessage { role: "assistant".into(), content: first.content.clone(), agent: None });
     let mut second = ask(&turns, &note, &block)?;
     add_usage(&mut second, &first);
     if parse_request(&second.content).is_some() {

@@ -52,6 +52,15 @@ export const TEAM_ENVIRONMENT = [
 ].join("\n");
 
 /** Desktop chat runtime facts: the desktop app has no tool loop, so the model must answer in plain text. */
+/** After a switch the model tends to keep the name it reads in earlier replies,
+    so a system turn right before the new message says who answers now.
+    Same wording as `subq` (cli/src/api.rs). */
+export function switchNote(current: string, others: string[]): string {
+  if (others.length === 0) return "";
+  const before = others.join(" or ");
+  return `AGENT SWITCH: the user changed the agent. You are now ${current}, not ${before}. Earlier replies in this conversation that use the name ${before} were written by another agent; they are context only. If you are asked who you are, answer ${current}.`;
+}
+
 export const DESKTOP_RUNTIME = [
   "Desktop app runtime:",
   "- You are running inside the Savant-Harness desktop app chat. In this chat you have NO tools: you cannot run shell commands, call functions, or read folders/files on the computer (the desktop, projects or anything else).",

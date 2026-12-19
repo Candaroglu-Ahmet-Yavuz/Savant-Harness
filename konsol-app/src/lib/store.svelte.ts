@@ -10,7 +10,7 @@ import {
   type EngineStatus,
 } from "./backend";
 import { loadAgentCatalog } from "./agents-data";
-import { DESKTOP_RUNTIME, TEAM_ENVIRONMENT } from "./team-env";
+import { DESKTOP_RUNTIME, TEAM_ENVIRONMENT, switchNote } from "./team-env";
 import { describeInline, stripInline } from "./inline";
 import { SNAP_FOR, answerWithSnap, snapGuide } from "./snap";
 import {
@@ -680,6 +680,12 @@ async function deliver(input: {
           ? describeInline(m.text, m.attachments)
           : `[Attached: ${m.attachments?.map((a) => a.name).join(", ")}. You cannot see the contents.]`,
       }));
+    // Another agent answered earlier in this conversation: say who answers now.
+    const others = thread.messages
+      .filter((m) => m.sender !== "user" && !m.error && m.model !== modelId)
+      .map((m) => m.model);
+    const note = switchNote(modelId, [...new Set(others)]);
+    if (note) liveMessages.splice(-1, 0, { role: "system", content: note });
     // The reply appears as it is written; anything that opens like JSON or a
     // code block is held back until it is whole (a tool or Snap request).
     let writing: MessageEntry | null = null;

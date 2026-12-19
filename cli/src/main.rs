@@ -523,6 +523,11 @@ pub fn send_chat_or_mock(
     let t0 = std::time::Instant::now();
     if let Some((api_key, _source)) = api::resolve_api_key() {
         let mut sys = api::profile_system_prompt(profile);
+        let mut turns = history.to_vec();
+        if let Some(note) = api::switch_note(&profile.id, history) {
+            turns.push(api::ChatMessage { role: "system".into(), content: note, agent: None });
+        }
+        let history = turns.as_slice();
         // A Work Zenith may consult its Snap decision model.
         let decision = snap::model_for(&profile.id).filter(|_| area == "work");
         if let Some(model) = decision {
@@ -922,8 +927,8 @@ fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) 
         match send_chat_or_mock("chat", &profile, label, reasoning, &chat_history, text, totals.context_tokens, &pricing, None) {
             Ok((reply, metrics, is_live)) => {
                 if is_live {
-                    chat_history.push(api::ChatMessage { role: "user".into(), content: text.to_string() });
-                    chat_history.push(api::ChatMessage { role: "assistant".into(), content: reply.clone() });
+                    chat_history.push(api::ChatMessage { role: "user".into(), content: text.to_string(), agent: None });
+                    chat_history.push(api::ChatMessage { role: "assistant".into(), content: reply.clone(), agent: Some(profile.id.clone()) });
                 }
                 totals.record(&metrics);
                 log_usage("chat", &profile.id, label, &metrics);
@@ -1859,10 +1864,12 @@ fn interactive_shell() -> u8 {
                     chat_history.push(api::ChatMessage {
                         role: "user".into(),
                         content: text.to_string(),
+                        agent: None,
                     });
                     chat_history.push(api::ChatMessage {
                         role: "assistant".into(),
                         content: reply.clone(),
+                        agent: Some(active.id.clone()),
                     });
                 }
                 totals.record(&metrics);

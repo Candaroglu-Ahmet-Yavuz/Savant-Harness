@@ -436,7 +436,7 @@ pub fn send_chat_stream(
         turns.push(serde_json::json!({"role": "system", "content": system}));
     }
     turns.extend(messages.iter().map(|m| {
-        let role = if m.role == "assistant" { "assistant" } else { "user" };
+        let role = wire_role(&m.role);
         serde_json::json!({"role": role, "content": m.content})
     }));
     let body = serde_json::json!({
@@ -518,7 +518,7 @@ pub fn send_chat(
         ));
     }
     for m in messages {
-        let role = if m.role == "assistant" { "assistant" } else { "user" };
+        let role = wire_role(&m.role);
         parts.push(format!(
             "{{\"role\":\"{role}\",\"content\":\"{}\"}}",
             json_escape(&m.content)
@@ -545,8 +545,24 @@ pub fn send_chat(
     })
 }
 
+/// Unknown roles are sent as the user's; a system turn must stay one.
+fn wire_role(role: &str) -> &'static str {
+    match role {
+        "assistant" => "assistant",
+        "system" => "system",
+        _ => "user",
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_system_turn_stays_a_system_turn() {
+        assert_eq!(super::wire_role("system"), "system");
+        assert_eq!(super::wire_role("assistant"), "assistant");
+        assert_eq!(super::wire_role("tool"), "user");
+    }
+
     use super::*;
 
     #[test]

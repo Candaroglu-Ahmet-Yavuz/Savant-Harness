@@ -723,10 +723,12 @@ impl TuiApp {
                     self.chat_history.push(api::ChatMessage {
                         role: "user".into(),
                         content: text.to_string(),
+                        agent: None,
                     });
                     self.chat_history.push(api::ChatMessage {
                         role: "assistant".into(),
                         content: reply.clone(),
+                        agent: Some(self.active.id.clone()),
                     });
                 }
                 self.totals.record(&metrics);

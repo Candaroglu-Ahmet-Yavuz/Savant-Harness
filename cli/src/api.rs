@@ -58,6 +58,27 @@ pub struct LiveUsage {
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// The agent that wrote an assistant reply; never sent to the engine.
+    pub agent: Option<String>,
+}
+
+/// After a switch the model tends to keep the name it reads in earlier replies,
+/// so a system turn right before the new message says who answers now (at the
+/// end of the system prompt it was not enough). Same wording as the desktop app.
+pub fn switch_note(current: &str, history: &[ChatMessage]) -> Option<String> {
+    let mut others: Vec<&str> = Vec::new();
+    for agent in history.iter().filter_map(|m| m.agent.as_deref()) {
+        if agent != current && !others.contains(&agent) {
+            others.push(agent);
+        }
+    }
+    if others.is_empty() {
+        return None;
+    }
+    let others = others.join(" or ");
+    Some(format!(
+        "AGENT SWITCH: the user changed the agent. You are now {current}, not {others}. Earlier replies in this conversation that use the name {others} were written by another agent; they are context only. If you are asked who you are, answer {current}."
+    ))
 }
 
 #[derive(Clone, Debug)]
@@ -787,6 +808,16 @@ pub fn read_secret_line(prompt: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn switching_agents_restates_who_answers_now() {
+        let reply = |agent: &str| super::ChatMessage { role: "assistant".into(), content: "hi".into(), agent: Some(agent.into()) };
+        let history = [reply("SUB-Q6.4-Robust"), reply("SUB-Q6.4-Robust"), reply("SUB-Q6.4-Savant")];
+        let note = super::switch_note("SUB-Q6.4-Savant", &history).expect("another agent spoke");
+        assert!(note.contains("You are now SUB-Q6.4-Savant"), "{note}");
+        assert!(note.contains("use the name SUB-Q6.4-Robust were written by another agent"), "{note}");
+        assert_eq!(super::switch_note("SUB-Q6.4-Savant", &history[2..]), None);
+        assert_eq!(super::switch_note("SUB-Q6.4-Savant", &[]), None);
+    }
     use super::*;
 
     #[test]
