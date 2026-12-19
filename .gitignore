@@ -1,0 +1,35 @@
+# Dependencies and frontend build outputs
+node_modules/
+konsol-app/node_modules/
+konsol-app/dist/
+**/dist/
+
+# Rust / Cargo build outputs
+konsol-app/src-tauri/target/
+konsol-app/harness-core/target/
+cli/target/
+**/target/
+
+# Backups, logs, and OS/editor files
+*.bak
+*.bak*
+*.log
+.DS_Store
+Thumbs.db
+*~
+
+# Local user configuration and runtime data (e.g. ~/.config, ~/.local)
+.config/
+.local/
+savant-harness/pricing.toml
+cli-usage.jsonl
+
+# API keys, credentials, and environment files
+*.key
+*api-key*
+.env
+.env.*
+*.env
+anahtar*
+*.pem
+secrets.*

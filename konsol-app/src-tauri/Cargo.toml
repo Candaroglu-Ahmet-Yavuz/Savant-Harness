@@ -1,0 +1,18 @@
+[package]
+name = "savant-harness"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2.8.0"
+
+[dependencies]
+tauri = "2.13.0"
+serde = { version = "1.0.230", features = ["derive"] }
+harness-core = { path = "../harness-core" }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.dev]
+debug = 0

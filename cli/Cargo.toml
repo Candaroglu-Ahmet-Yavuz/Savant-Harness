@@ -1,0 +1,15 @@
+[package]
+name = "subq"
+version = "0.1.0"
+edition = "2021"
+description = "Savant-Harness command line interface (mock engine, no network)"
+
+[dependencies]
+harness-core = { path = "../konsol-app/harness-core" }
+clap = { version = "=4.6.1", features = ["derive"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 2

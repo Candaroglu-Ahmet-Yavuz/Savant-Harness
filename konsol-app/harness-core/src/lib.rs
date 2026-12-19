@@ -1,0 +1,26 @@
+//! M1 harness layer interfaces and the local, side-effect-free mock path.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerState {
+    Unimplemented,
+}
+
+pub struct MockRequest<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+    pub text: &'a str,
+}
+
+pub(crate) struct MockContext<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+}
+
+pub mod router;
+pub mod orchestrator;
+pub mod state;
+pub mod executor;
+pub mod verify;
+pub mod optimize;
+
+pub mod subq;

@@ -1,0 +1,441 @@
+//! Live SubQ Savant engine for the desktop app.
+//!
+//! Security rules (do not weaken):
+//! - The API key lives only in the OS keyring (secret-tool). It is never
+//!   written to a file, localStorage, a log, or stdout/stderr.
+//! - The key is never placed in process arguments: curl receives the
+//!   Authorization header on stdin (`-H @-`); the JSON body travels in a
+//!   0600 temp file that is deleted immediately after the call.
+//! - On screen the key appears only masked: `sk-proj…` + last 3 chars.
+
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+const MODELS_URL: &str = "https://api.subq.ai/v1/models";
+const CHAT_URL: &str = "https://api.subq.ai/v1/chat/completions";
+const ENGINE_MODEL: &str = "subq-savant-1.4";
+const MAX_TOKENS: u64 = 128_000;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatus {
+    pub connected: bool,
+    pub masked: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatUsage {
+    pub prompt: u64,
+    pub completion: u64,
+    pub cached: u64,
+    pub reasoning: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReply {
+    pub text: String,
+    pub usage: ChatUsage,
+    pub ms: u64,
+}
+
+pub fn masked_key(key: &str) -> String {
+    let tail: String = key.chars().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("sk-proj…{tail}")
+}
+
+// ------------------------------------------------------------ keyring
+
+fn dbus_env(cmd: &mut Command) {
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        let uid = std::env::var("UID").unwrap_or_else(|_| {
+            Command::new("id")
+                .arg("-u")
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_else(|_| "1000".into())
+        });
+        cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path=/run/user/{uid}/bus"));
+    }
+}
+
+fn run_secret_tool(args: &[&str], stdin_data: Option<&str>) -> Result<std::process::Output, String> {
+    let mut cmd = Command::new("secret-tool");
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    dbus_env(&mut cmd);
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| "Keyring tool (secret-tool) is unavailable.".to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Some(data) = stdin_data {
+            let _ = stdin.write_all(data.as_bytes());
+        }
+    }
+    child
+        .wait_with_output()
+        .map_err(|_| "Keyring operation failed.".to_string())
+}
+
+pub fn lookup_key() -> Option<String> {
+    let out = run_secret_tool(
+        &["lookup", "service", "savant-harness", "account", "subq"],
+        None,
+    )
+    .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key)
+    }
+}
+
+fn store_key(key: &str) -> Result<(), String> {
+    let out = run_secret_tool(
+        &[
+            "store",
+            "--label=Savant-Harness SubQ API key",
+            "service",
+            "savant-harness",
+            "account",
+            "subq",
+        ],
+        Some(key),
+    )?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err("Could not save the key to the system keyring.".into())
+    }
+}
+
+fn clear_key() -> Result<(), String> {
+    let out = run_secret_tool(
+        &["clear", "service", "savant-harness", "account", "subq"],
+        None,
+    )?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err("Could not remove the key from the system keyring.".into())
+    }
+}
+
+pub fn status() -> EngineStatus {
+    match lookup_key() {
+        Some(key) => EngineStatus { connected: true, masked: Some(masked_key(&key)) },
+        None => EngineStatus { connected: false, masked: None },
+    }
+}
+
+// ------------------------------------------------------------ curl call
+
+fn http_error_message(status: u16, _body: &str) -> String {
+    match status {
+        401 => "Invalid API key (401). Check the key and try again.".into(),
+        429 => "Rate limit reached (429). Please wait and try again.".into(),
+        0 => "Network error: cannot reach SubQ API. Check your connection.".into(),
+        _ => format!("SubQ API error (HTTP {status})."),
+    }
+}
+
+/// One HTTP call. The Authorization header goes to curl on stdin; the body
+/// goes in a 0600 temp file. Temp files are deleted right after the call.
+fn curl_call(key: &str, url: &str, body: Option<&str>) -> Result<(u16, String), String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir();
+    let resp_path = dir.join(format!("savant-subq-resp-{}-{stamp}.json", std::process::id()));
+    let body_path = dir.join(format!("savant-subq-body-{}-{stamp}.json", std::process::id()));
+
+    let result = (|| {
+        let mut args: Vec<String> = vec![
+            "-sS".into(),
+            "--max-time".into(),
+            "120".into(),
+            "-H".into(),
+            "@-".into(),
+            "-o".into(),
+            resp_path.to_string_lossy().into_owned(),
+            "-w".into(),
+            "%{http_code}".into(),
+        ];
+        if let Some(text) = body {
+            {
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                let mut f = opts
+                    .open(&body_path)
+                    .map_err(|_| "Could not create a temp file for the request.".to_string())?;
+                f.write_all(text.as_bytes())
+                    .map_err(|_| "Could not write the request temp file.".to_string())?;
+            }
+            args.push("--data-binary".into());
+            args.push(format!("@{}", body_path.display()));
+            args.push("-X".into());
+            args.push("POST".into());
+        }
+        args.push(url.into());
+
+        let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
+        let mut child = Command::new(&curl_bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|_| "Network error: cannot start curl.".to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let header = format!(
+                "Authorization: Bearer {key}\nContent-Type: application/json\nAccept: application/json\n"
+            );
+            stdin
+                .write_all(header.as_bytes())
+                .map_err(|_| "Network error: cannot write request headers.".to_string())?;
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|_| "Network error: request failed.".to_string())?;
+        if !out.status.success() {
+            return Err(http_error_message(0, ""));
+        }
+        let code: u16 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0);
+        let resp = std::fs::read_to_string(&resp_path).unwrap_or_default();
+        Ok((code, resp))
+    })();
+
+    let _ = std::fs::remove_file(&resp_path);
+    if body.is_some() {
+        let _ = std::fs::remove_file(&body_path);
+    }
+    let (code, resp) = result?;
+    if (200..300).contains(&code) {
+        Ok((code, resp))
+    } else {
+        Err(http_error_message(code, &resp))
+    }
+}
+
+// ------------------------------------------------------------ JSON helpers
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Parse a JSON string starting at the opening quote; returns the value.
+fn parse_json_string(bytes: &[u8], start: usize) -> Option<String> {
+    if bytes.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = start + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => return String::from_utf8(out).ok(),
+            b'\\' => {
+                i += 1;
+                match *bytes.get(i)? {
+                    b'"' => out.push(b'"'),
+                    b'\\' => out.push(b'\\'),
+                    b'/' => out.push(b'/'),
+                    b'b' => out.push(8),
+                    b'f' => out.push(12),
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b't' => out.push(b'\t'),
+                    b'u' => {
+                        let hex = std::str::from_utf8(bytes.get(i + 1..i + 5)?).ok()?;
+                        let mut cp = u32::from_str_radix(hex, 16).ok()?;
+                        i += 4;
+                        if (0xD800..0xDC00).contains(&cp)
+                            && bytes.get(i + 1) == Some(&b'\\')
+                            && bytes.get(i + 2) == Some(&b'u')
+                        {
+                            let hex2 = std::str::from_utf8(bytes.get(i + 3..i + 7)?).ok()?;
+                            if let Ok(lo) = u32::from_str_radix(hex2, 16) {
+                                if (0xDC00..0xE000).contains(&lo) {
+                                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                                    i += 6;
+                                }
+                            }
+                        }
+                        let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                        let mut buf = [0u8; 4];
+                        out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                    }
+                    _ => return None,
+                }
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+fn extract_content(body: &str) -> Option<String> {
+    let bytes = body.as_bytes();
+    let msg_pos = body.find("\"message\"")?;
+    let content_rel = body[msg_pos..].find("\"content\"")?;
+    let colon = msg_pos + content_rel + "\"content\"".len();
+    let rest = &body[colon..];
+    let quote_rel = rest.find('"')?;
+    parse_json_string(bytes, colon + quote_rel)
+}
+
+fn extract_number(body: &str, key: &str) -> u64 {
+    let needle = format!("\"{key}\"");
+    if let Some(pos) = body.find(&needle) {
+        let rest = &body[pos + needle.len()..];
+        if let Some(colon) = rest.find(':') {
+            let digits: String = rest[colon + 1..]
+                .chars()
+                .skip_while(|c| c.is_whitespace())
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            return digits.parse().unwrap_or(0);
+        }
+    }
+    0
+}
+
+// ------------------------------------------------------------ commands
+
+pub fn engine_status() -> EngineStatus {
+    status()
+}
+
+pub fn connect_key(key: String) -> Result<EngineStatus, String> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Err("Enter an API key first.".into());
+    }
+    if key.chars().any(|c| c.is_control()) {
+        return Err("The key contains invalid characters.".into());
+    }
+    // Validate against /v1/models before saving anything.
+    curl_call(&key, MODELS_URL, None)?;
+    store_key(&key)?;
+    Ok(EngineStatus { connected: true, masked: Some(masked_key(&key)) })
+}
+
+pub fn disconnect_key() -> Result<EngineStatus, String> {
+    clear_key()?;
+    Ok(EngineStatus { connected: false, masked: None })
+}
+
+pub fn send_chat(
+    effort_api: &str,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u64,
+) -> Result<ChatReply, String> {
+    let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
+    let key = lookup_key().ok_or_else(|| "Engine not connected. Add your API key first.".to_string())?;
+    let reasoning = match effort_api {
+        "low" | "high" | "max" => effort_api,
+        _ => "high",
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if !system.trim().is_empty() {
+        parts.push(format!(
+            "{{\"role\":\"system\",\"content\":\"{}\"}}",
+            json_escape(system)
+        ));
+    }
+    for m in messages {
+        let role = if m.role == "assistant" { "assistant" } else { "user" };
+        parts.push(format!(
+            "{{\"role\":\"{role}\",\"content\":\"{}\"}}",
+            json_escape(&m.content)
+        ));
+    }
+    let body = format!(
+        "{{\"model\":\"{ENGINE_MODEL}\",\"reasoning_effort\":\"{reasoning}\",\"max_tokens\":{max_tokens},\"messages\":[{}]}}",
+        parts.join(",")
+    );
+    let started = Instant::now();
+    let (_, resp) = curl_call(&key, CHAT_URL, Some(&body))?;
+    let ms = started.elapsed().as_millis() as u64;
+    let text = extract_content(&resp)
+        .ok_or_else(|| "The engine reply could not be read.".to_string())?;
+    Ok(ChatReply {
+        text,
+        usage: ChatUsage {
+            prompt: extract_number(&resp, "prompt_tokens"),
+            completion: extract_number(&resp, "completion_tokens"),
+            cached: extract_number(&resp, "cached_tokens"),
+            reasoning: extract_number(&resp, "reasoning_tokens"),
+        },
+        ms,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn masks_key() {
+        assert_eq!(masked_key("sk-proj-abcdefXYZ"), "sk-proj…XYZ");
+        assert_eq!(masked_key("ab"), "sk-proj…ab");
+    }
+
+    #[test]
+    fn extracts_content_and_usage() {
+        let body = r#"{"choices":[{"message":{"role":"assistant","content":"Hi \"there\"\nline ş"}}],"usage":{"prompt_tokens":12,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}}}"#;
+        assert_eq!(extract_content(body).as_deref(), Some("Hi \"there\"\nline ş"));
+        assert_eq!(extract_number(body, "prompt_tokens"), 12);
+        assert_eq!(extract_number(body, "cached_tokens"), 3);
+        assert_eq!(extract_number(body, "reasoning_tokens"), 2);
+    }
+
+    #[test]
+    fn maps_http_errors() {
+        assert!(http_error_message(401, "").contains("Invalid API key"));
+        assert!(http_error_message(429, "").contains("Rate limit"));
+        assert!(http_error_message(0, "").contains("Network error"));
+    }
+
+    #[test]
+    fn escapes_json() {
+        assert_eq!(json_escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+    }
+}

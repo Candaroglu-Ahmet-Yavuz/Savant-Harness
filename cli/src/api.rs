@@ -1,0 +1,649 @@
+//! SubQ Savant 1.4 API client & system keyring integration for `subq`.
+//!
+//! Security invariants:
+//! - API keys are NEVER passed on the command line (argv), NEVER written to logs
+//!   or plain files, and NEVER printed unmasked.
+//! - HTTP calls invoke `curl` via `std::process::Command`:
+//!     * Authorization header is piped via `-H @-` on STDIN.
+//!     * JSON request body is written to a `0600` temp file and unlinked
+//!       immediately via a `Drop` guard (`TempFileGuard`).
+//! - Key lookup priority:
+//!     1. `SUBQ_FORCE_MOCK=1` -> disabled (mock mode)
+//!     2. `SUBQ_API_KEY` env var (never written to keyring)
+//!     3. `SUBQ_SAVANT_API_KEY` env var (never written to keyring)
+//!     4. System keyring (`secret-tool lookup service savant-harness account subq`)
+
+use serde::Serialize;
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::{agent_info, Profile};
+
+pub const DEFAULT_API_BASE: &str = "https://api.subq.ai";
+pub const ENGINE_MODEL: &str = "subq-savant-1.4";
+pub const DEFAULT_MAX_TOKENS: u32 = 32_768;
+const CURL_MAX_TIME_SECS: &str = "120";
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeySource {
+    Env(&'static str),
+    Keyring,
+}
+
+impl KeySource {
+    pub fn label(&self) -> &'static str {
+        match self {
+            KeySource::Env(name) => name,
+            KeySource::Keyring => "system keyring",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LiveUsage {
+    pub prompt_tokens: usize,
+    pub cached_tokens: usize,
+    pub completion_tokens: usize,
+    pub reasoning_tokens: usize,
+    pub total_tokens: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatCompletionResult {
+    pub content: String,
+    pub usage: LiveUsage,
+}
+
+// ---------------------------------------------------------------- masking & helpers
+
+/// Mask an API key for display: e.g. `sk-proj…abc`. Never exposes the secret.
+pub fn mask_key(key: &str) -> String {
+    let trimmed = key.trim();
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() >= 11 {
+        let prefix: String = chars[..7].iter().collect();
+        let suffix: String = chars[chars.len() - 3..].iter().collect();
+        format!("{prefix}…{suffix}")
+    } else if chars.len() >= 5 {
+        let prefix: String = chars[..2].iter().collect();
+        let suffix: String = chars[chars.len() - 2..].iter().collect();
+        format!("{prefix}…{suffix}")
+    } else if chars.is_empty() {
+        "(empty)".to_string()
+    } else {
+        "***".to_string()
+    }
+}
+
+fn forced_mock() -> bool {
+    std::env::var("SUBQ_FORCE_MOCK")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
+fn api_base() -> String {
+    std::env::var("SUBQ_API_BASE")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
+}
+
+fn curl_bin() -> String {
+    std::env::var("SUBQ_CURL_BIN")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "curl".to_string())
+}
+
+fn secret_tool_bin() -> String {
+    std::env::var("SUBQ_SECRET_TOOL_BIN")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "secret-tool".to_string())
+}
+
+fn apply_dbus_env(cmd: &mut Command) {
+    // A stale address (e.g. a dead /tmp/dbus-* socket inherited by a long-lived
+    // terminal) must not block the keyring: fall back to the user bus.
+    let has_dbus = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        .map(|v| {
+            let v = v.trim();
+            if v.is_empty() { return false; }
+            match v.strip_prefix("unix:path=") {
+                Some(rest) => std::path::Path::new(rest.split(',').next().unwrap_or("")).exists(),
+                None => true,
+            }
+        })
+        .unwrap_or(false);
+    if !has_dbus {
+        let uid = unsafe { libc::getuid() };
+        cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path=/run/user/{uid}/bus"));
+    }
+}
+
+// ---------------------------------------------------------------- keyring (secret-tool)
+
+pub fn keyring_lookup() -> Option<String> {
+    let mut cmd = Command::new(secret_tool_bin());
+    apply_dbus_env(&mut cmd);
+    let out = cmd
+        .args(["lookup", "service", "savant-harness", "account", "subq"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if key.is_empty() {
+        None
+    } else {
+        Some(key)
+    }
+}
+
+pub fn keyring_store(key: &str) -> Result<(), String> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        return Err("API key cannot be empty.".to_string());
+    }
+    let mut cmd = Command::new(secret_tool_bin());
+    apply_dbus_env(&mut cmd);
+    let mut child = cmd
+        .args([
+            "store",
+            "--label=Savant-Harness SubQ API key",
+            "service",
+            "savant-harness",
+            "account",
+            "subq",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to run secret-tool: {e}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(trimmed.as_bytes())
+            .map_err(|e| format!("Failed to pass key to secret-tool: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("secret-tool failed: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if err.is_empty() {
+            return Err("Could not store API key in system keyring (secret-tool failed).".to_string());
+        }
+        return Err(format!("Could not store API key in system keyring: {err}"));
+    }
+    Ok(())
+}
+
+pub fn keyring_clear() -> Result<(), String> {
+    let mut cmd = Command::new(secret_tool_bin());
+    apply_dbus_env(&mut cmd);
+    let out = cmd
+        .args(["clear", "service", "savant-harness", "account", "subq"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("Failed to run secret-tool: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if !err.is_empty() {
+            return Err(format!("Could not clear system keyring: {err}"));
+        }
+    }
+    Ok(())
+}
+
+/// Resolve the active SubQ API key (env var first, then system keyring).
+/// Never writes env keys to the keyring.
+pub fn resolve_api_key() -> Option<(String, KeySource)> {
+    if forced_mock() {
+        return None;
+    }
+    if let Ok(val) = std::env::var("SUBQ_API_KEY") {
+        let k = val.trim().to_string();
+        if !k.is_empty() {
+            return Some((k, KeySource::Env("SUBQ_API_KEY")));
+        }
+    }
+    if let Ok(val) = std::env::var("SUBQ_SAVANT_API_KEY") {
+        let k = val.trim().to_string();
+        if !k.is_empty() {
+            return Some((k, KeySource::Env("SUBQ_SAVANT_API_KEY")));
+        }
+    }
+    keyring_lookup().map(|k| (k, KeySource::Keyring))
+}
+
+// ---------------------------------------------------------------- temp file guard (0600)
+
+struct TempFileGuard {
+    path: PathBuf,
+}
+
+impl TempFileGuard {
+    fn write_json_0600(bytes: &[u8]) -> Result<Self, String> {
+        let pid = std::process::id();
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("subq-req-{pid}-{seq}.json"));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("Failed to create temporary request file: {e}"))?;
+        if let Err(e) = f.write_all(bytes) {
+            let _ = std::fs::remove_file(&path);
+            return Err(format!("Failed to write request body: {e}"));
+        }
+        Ok(Self { path })
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+// ---------------------------------------------------------------- curl HTTP transport
+
+struct CurlResponse {
+    status: u16,
+    body: String,
+}
+
+fn run_curl(
+    url: &str,
+    api_key: &str,
+    post_json: Option<&[u8]>,
+) -> Result<CurlResponse, String> {
+    let _tmp_guard = match post_json {
+        Some(bytes) => Some(TempFileGuard::write_json_0600(bytes)?),
+        None => None,
+    };
+
+    let mut cmd = Command::new(curl_bin());
+    cmd.args([
+        "-sS",
+        "--max-time",
+        CURL_MAX_TIME_SECS,
+        "-w",
+        "\n%{http_code}",
+        "-H",
+        "@-",
+    ]);
+    if let Some(ref tmp) = _tmp_guard {
+        cmd.arg("-X").arg("POST");
+        cmd.arg("--data-binary")
+            .arg(format!("@{}", tmp.path.display()));
+    }
+    cmd.arg(url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        let mut headers = format!("Authorization: Bearer {}\n", api_key.trim());
+        if post_json.is_some() {
+            headers.push_str("Content-Type: application/json\n");
+        }
+        let _ = stdin.write_all(headers.as_bytes());
+    }
+
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("curl failed: {e}"))?;
+
+    if !out.status.success() {
+        let code = out.status.code().unwrap_or(-1);
+        let msg = match code {
+            6 => "Network error: could not resolve host (check internet connection).".to_string(),
+            7 => "Network error: failed to connect to api.subq.ai.".to_string(),
+            28 => "Request timed out after 120 seconds.".to_string(),
+            _ => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                if err.is_empty() {
+                    format!("Network error (curl exit {code}).")
+                } else {
+                    format!("Network error: {err}")
+                }
+            }
+        };
+        return Err(msg);
+    }
+
+    let raw = String::from_utf8_lossy(&out.stdout).into_owned();
+    let trimmed = raw.trim_end_matches(&['\r', '\n'][..]);
+    let (body, status_str) = match trimmed.rsplit_once('\n') {
+        Some((b, s)) => (b.to_string(), s.trim()),
+        None => (String::new(), trimmed.trim()),
+    };
+    let status = status_str
+        .parse::<u16>()
+        .map_err(|_| "Unexpected response from SubQ API (missing HTTP status).".to_string())?;
+
+    Ok(CurlResponse { status, body })
+}
+
+fn extract_api_error_detail(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let msg = v
+        .get("error")
+        .and_then(|e| e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()))
+        .or_else(|| v.get("message").and_then(|m| m.as_str()))?;
+    let clean = msg.trim();
+    if clean.is_empty() {
+        None
+    } else {
+        let short: String = clean.chars().take(160).collect();
+        Some(short)
+    }
+}
+
+fn map_http_error(status: u16, body: &str) -> String {
+    let detail = extract_api_error_detail(body);
+    match status {
+        401 => "Invalid API key (HTTP 401).".to_string(),
+        403 => "Access forbidden (HTTP 403).".to_string(),
+        429 => match detail {
+            Some(d) => format!("Rate limit exceeded (HTTP 429): {d}"),
+            None => "Rate limit exceeded (HTTP 429).".to_string(),
+        },
+        _ => match detail {
+            Some(d) => format!("SubQ API error (HTTP {status}): {d}"),
+            None => format!("SubQ API error (HTTP {status})."),
+        },
+    }
+}
+
+// ---------------------------------------------------------------- public API calls
+
+/// Verify an API key against `GET /v1/models`. Returns model IDs on HTTP 200.
+pub fn verify_key(api_key: &str) -> Result<Vec<String>, String> {
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err("API key cannot be empty.".to_string());
+    }
+    let url = format!("{}/v1/models", api_base());
+    let resp = run_curl(&url, key, None)?;
+    if resp.status != 200 {
+        return Err(map_http_error(resp.status, &resp.body));
+    }
+    let mut models = Vec::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&resp.body) {
+        if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+            for item in arr {
+                if let Some(id) = item.get("id").and_then(|s| s.as_str()) {
+                    models.push(id.to_string());
+                }
+            }
+        }
+    }
+    if models.is_empty() {
+        models.push(ENGINE_MODEL.to_string());
+    }
+    Ok(models)
+}
+
+#[derive(Serialize)]
+struct WireMessage<'a> {
+    role: &'a str,
+    content: &'a str,
+}
+
+#[derive(Serialize)]
+struct ChatRequest<'a> {
+    model: &'a str,
+    messages: Vec<WireMessage<'a>>,
+    reasoning_effort: &'a str,
+    max_tokens: u32,
+}
+
+/// Send a single live chat completion request to `POST /v1/chat/completions` with default max_tokens.
+pub fn chat_completion(
+    api_key: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    user_text: &str,
+    reasoning_effort: &str,
+) -> Result<ChatCompletionResult, String> {
+    chat_completion_with_max_tokens(
+        api_key,
+        system_prompt,
+        history,
+        user_text,
+        reasoning_effort,
+        DEFAULT_MAX_TOKENS,
+    )
+}
+
+/// Send a single live chat completion request with an explicit `max_tokens` cap.
+pub fn chat_completion_with_max_tokens(
+    api_key: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    user_text: &str,
+    reasoning_effort: &str,
+    max_tokens: u32,
+) -> Result<ChatCompletionResult, String> {
+    let mut messages = Vec::with_capacity(history.len() + 2);
+    if !system_prompt.trim().is_empty() {
+        messages.push(WireMessage {
+            role: "system",
+            content: system_prompt,
+        });
+    }
+    for msg in history {
+        messages.push(WireMessage {
+            role: &msg.role,
+            content: &msg.content,
+        });
+    }
+    messages.push(WireMessage {
+        role: "user",
+        content: user_text,
+    });
+
+    let req = ChatRequest {
+        model: ENGINE_MODEL,
+        messages,
+        reasoning_effort,
+        max_tokens,
+    };
+    let body_bytes =
+        serde_json::to_vec(&req).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+
+    let url = format!("{}/v1/chat/completions", api_base());
+    let resp = run_curl(&url, api_key, Some(&body_bytes))?;
+    if resp.status != 200 {
+        return Err(map_http_error(resp.status, &resp.body));
+    }
+
+    let v: serde_json::Value = serde_json::from_str(&resp.body)
+        .map_err(|_| "Invalid JSON response from SubQ API.".to_string())?;
+
+    let content = v
+        .get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|a| a.first())
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|s| s.as_str())
+        .ok_or_else(|| "SubQ API response missing choices[0].message.content.".to_string())?
+        .to_string();
+
+    let usage_obj = v.get("usage");
+    let prompt_tokens = usage_obj
+        .and_then(|u| u.get("prompt_tokens"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    let completion_tokens = usage_obj
+        .and_then(|u| u.get("completion_tokens"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    let cached_tokens = usage_obj
+        .and_then(|u| u.get("prompt_tokens_details"))
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    let reasoning_tokens = usage_obj
+        .and_then(|u| u.get("completion_tokens_details"))
+        .and_then(|d| d.get("reasoning_tokens"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    let total_tokens = usage_obj
+        .and_then(|u| u.get("total_tokens"))
+        .and_then(|x| x.as_u64())
+        .map(|x| x as usize)
+        .unwrap_or_else(|| prompt_tokens + completion_tokens);
+
+    Ok(ChatCompletionResult {
+        content,
+        usage: LiveUsage {
+            prompt_tokens,
+            cached_tokens,
+            completion_tokens,
+            reasoning_tokens,
+            total_tokens,
+        },
+    })
+}
+
+/// System prompt for the active Savant-Harness profile.
+pub fn profile_system_prompt(p: &Profile) -> String {
+    let info = agent_info(p);
+    let style = crate::team::working_style_en(&p.id);
+    let role_line = if p.discipline == "6.4" && !info.team.is_empty() {
+        format!(
+            "Role: {} (6.4 Orchestrator; delegation team: {}).",
+            p.subtitle,
+            info.team.join(", ")
+        )
+    } else {
+        format!(
+            "Role: {} (direct specialist; only 6.4 profiles orchestrate).",
+            p.subtitle
+        )
+    };
+    format!(
+        "IDENTITY (always follow): Your name is {id}. You are one of the 12 core AI agents of Savant-Harness, a harness built on Subquadratic's SubQ Savant 1.4 engine ({eng}). Generation and discipline: {grp}. {role} Thinking faculty: {th}. Task expertise: {ex}. Context window: {ctx}.\n\
+When the user asks who you are, which model or agent they are talking to, or what you do, answer in the user's language and start with: \"I am {id}, a Savant-Harness agent running on SubQ Savant 1.4.\" Then explain your thinking faculty, your expertise and your role in one or two sentences. Never introduce yourself only as 'SubQ' and never claim to be a different model.\n\
+WORKING STYLE: {style}\n\
+WORKING RULES: think with your own discipline ({th}); stay inside your role; do not invent facts, say what evidence is missing; keep research, decision, synthesis and orchestration separate; answer clearly and concisely.\n\
+{env}",
+        id = p.id, eng = ENGINE_MODEL, grp = p.group, role = role_line, th = info.thinking, ex = info.expertise, ctx = p.context, style = style, env = crate::crew::ENVIRONMENT_PROMPT_SECTION
+    )
+}
+
+// ---------------------------------------------------------------- no-echo secret input (TTY)
+
+struct NoEchoGuard {
+    fd: libc::c_int,
+    orig: libc::termios,
+}
+
+impl NoEchoGuard {
+    fn enter(fd: libc::c_int) -> std::io::Result<Self> {
+        let mut orig: libc::termios = unsafe { std::mem::zeroed() };
+        if unsafe { libc::tcgetattr(fd, &mut orig) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut hidden = orig;
+        hidden.c_lflag &= !libc::ECHO;
+        if unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &hidden) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { fd, orig })
+    }
+}
+
+impl Drop for NoEchoGuard {
+    fn drop(&mut self) {
+        unsafe {
+            libc::tcsetattr(self.fd, libc::TCSAFLUSH, &self.orig);
+        }
+    }
+}
+
+/// Read a secret from stdin without echoing when attached to a TTY.
+pub fn read_secret_line(prompt: &str) -> Result<String, String> {
+    use std::io::IsTerminal;
+    let stdin = std::io::stdin();
+    let is_tty = stdin.is_terminal();
+    if is_tty {
+        eprint!("{prompt}");
+        let _ = std::io::stderr().flush();
+    }
+    let _guard = if is_tty {
+        Some(
+            NoEchoGuard::enter(stdin.as_raw_fd())
+                .map_err(|e| format!("Failed to disable terminal echo: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    let mut line = String::new();
+    let n = stdin
+        .read_line(&mut line)
+        .map_err(|e| format!("Failed to read API key: {e}"))?;
+    if is_tty {
+        eprintln!();
+    }
+    if n == 0 {
+        return Err("No API key provided.".to_string());
+    }
+    let key = line.trim().to_string();
+    if key.is_empty() {
+        return Err("API key cannot be empty.".to_string());
+    }
+    Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mask_key_preserves_prefix_and_last_three_only() {
+        assert_eq!(mask_key("sk-proj-1234567890abcdef"), "sk-proj…def");
+        assert_eq!(mask_key("sk-subq-secret999"), "sk-subq…999");
+        assert_eq!(mask_key("short"), "sh…rt");
+        assert_eq!(mask_key("abc"), "***");
+        assert_eq!(mask_key(""), "(empty)");
+    }
+
+    #[test]
+    fn map_http_error_formats_concise_messages() {
+        assert_eq!(map_http_error(401, "{}"), "Invalid API key (HTTP 401).");
+        assert!(map_http_error(429, r#"{"error":{"message":"slow down"}}"#).contains("Rate limit exceeded (HTTP 429): slow down"));
+        assert!(map_http_error(500, r#"{"error":"boom"}"#).contains("HTTP 500"));
+    }
+}

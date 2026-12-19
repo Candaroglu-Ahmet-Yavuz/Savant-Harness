@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Savant-Harness
+Comment=Local desktop console for SubQ Savant 1.4
+Exec=savant-harness
+Icon=savant-harness
+Terminal=false
+Categories=Development;
+StartupNotify=true
+StartupWMClass=savant-harness
