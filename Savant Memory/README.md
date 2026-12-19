@@ -20,7 +20,7 @@ Ratio ≈ 1 : 10 : 100 : 400. Goal: the working set fits the model's context win
 1. Search the INDEX across all projects. Exact match → enter that branch; stop if enough.
 2. Otherwise go down: SUMMARY → COMPACT → only the needed line range of RAW MD.
 3. If still not enough, widen to the related project summaries or files.
-4. Several matches → ask the user; never guess ("PUSULA or TENCENT?").
+4. Several matches → ask the user; never guess ("Project A or Project B?").
 
 ## Verification rules (against wrong memory)
 

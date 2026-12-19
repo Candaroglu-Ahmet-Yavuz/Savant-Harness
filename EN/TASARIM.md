@@ -1,6 +1,6 @@
 # Savant-Harness — Application Design (M1: Empty Console)
 
-Author: Savant-Harness · December 18, 2026 · Implementation follows this specification. Nothing outside this document is added; if a gap or contradiction is spotted, ask the Captain before writing code.
+Author: Savant-Harness · December 18, 2026 · Implementation follows this specification. Nothing outside this document is added; if a gap or contradiction is spotted, ask the project owner before writing code.
 
 **Sources:** The user's planning documents: `SAVANT-HARNESS-MASTER.md` (master specification), `SAVANT-HARNESS.md`, `SUB-Q-MIMARI.md`, `SUB-Q-YETKINLIKLER.md`, `SUB-Q-DUSUNME-YETILERI.md`, `SUB-Q-6.4-SAVANT-ORKESTRATOR.md`. Also `ORTAK-BAGLAM.md`, `EKIP/NEON/ARAYUZ-TASARIMI.md` (color and layout), and team/Savant notes (`KAPTAN/OKUMA-NOTLARI.md`).
 
