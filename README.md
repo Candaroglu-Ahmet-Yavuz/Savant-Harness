@@ -71,11 +71,7 @@ The conscious layer is the four characters Robust, Vertex, Zenith and Savant; th
 <td width="45%" valign="top"><img src="docs/screenshots/conscious-robust.jpg" alt="Brain diagram labelled Conscious Robust and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
-Robust is the resilient skeptic: it questions hidden assumptions and the risks that follow a decision, and stays direct when a system is under pressure.
-
-- **`SUB-Q6.4-Robust*`** — Reflectical, Meta-Reasoning & Chaotic Systems Reasoning. Coordinates multi-variable processes that affect each other and have gone out of control, and reasons about the team's own reasoning as well as its output. Calls sub-agents only when needed, keeps ownership, time, cost and handoff limits, and hands management to another orchestrator when the problem changes.
-- **`SUB-Q6.2-Robust`** — Socratic & Prospective Reasoning. Looks past a decision to the risks that follow it, its sustainability and the scenarios in which it could fail. Uses Socratic questions to expose weak points before they become real problems.
-- **`SUB-Q6.1-Robust`** — Semantic, Hypothetical & Empirical Reasoning. Studies meaning and context, questions the hidden assumptions behind a problem and looks for unexpected possibilities the first reading missed. Tests whether the words, framing and data really support a hypothesis.
+Robust is the resilient skeptic. It is good at questioning hidden assumptions, stress-testing optimistic plans and spotting the risks that follow a decision. Under pressure it stays calm and direct, keeps asking what could fail, and gives an unsentimental answer.
 
 </td>
 </tr>
@@ -87,11 +83,7 @@ Robust is the resilient skeptic: it questions hidden assumptions and the risks t
 <td width="45%" valign="top"><img src="docs/screenshots/conscious-vertex.jpg" alt="Brain diagram labelled Conscious Vertex and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
-Vertex is the structural architect: it maps dependencies and trade-offs and shows how one change ripples through the whole system.
-
-- **`SUB-Q6.3-Vertex*`** — Complex Systems & Synthetical Reasoning. Synthesizes the relationships between systems: where they fit together, where they conflict and which outcomes remain uncertain. Turns separate findings into one coherent picture while keeping uncertainty visible for the next step.
-- **`SUB-Q6.2-Vertex`** — Comparative & Causal Reasoning. Compares options on cost, price and competition, and traces the causal effects each option would have on the wider system. Supplies the side-by-side comparison and the cause-and-effect chain behind a decision.
-- **`SUB-Q6.1-Vertex`** — Reverse Engineering & Systemic Exploration. Takes technical structures apart into components, dependencies and the early points where a failure or problem may start. In code and CLI work it reads how a system is built before anyone changes it, and reports a map of the system and its weak points as evidence.
+Vertex is the structural architect. It is good at mapping dependencies and trade-offs, comparing options and showing how one change ripples through a system. It takes technical structures apart, finds the weak points, and turns scattered findings into one coherent picture.
 
 </td>
 </tr>
@@ -103,11 +95,7 @@ Vertex is the structural architect: it maps dependencies and trade-offs and show
 <td width="45%" valign="top"><img src="docs/screenshots/conscious-zenith.jpg" alt="Brain diagram labelled Conscious Zenith and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
-Zenith is the decisive commander: it ranks options, states trade-offs and commits to an actionable path when time or stakes demand a call.
-
-- **`SUB-Q6.2-Zenith*`** — Dialectical & Decision Reasoning. Weighs opposing options against each other and builds a reasoned decision with a clear justification. Receives research findings, asks its 6.2 experts to compare costs and effects and question risks, then forms the final choice, asking for missing evidence rather than deciding on weak evidence.
-- **`SUB-Q6.4-Zenith`** — Pragmatic & Crisis Reasoning. Manages emergency response options, priorities and recovery decisions when something has gone wrong and time matters. Chooses what can be done now, orders the work by urgency and can research the cause quickly through its Analytical sub-agents.
-- **`SUB-Q6.3-Zenith`** — Integrative & Decision Reasoning. Starts from synthesized findings to form integration decisions and select the options that can actually be applied. Carries uncertainty into the decision and states it openly instead of ignoring it.
+Zenith is the decisive commander. It is good at ranking options, stating trade-offs and committing to an actionable path when a call is needed. It weighs opposing arguments, asks for missing evidence rather than guessing, and sets priorities when something has gone wrong.
 
 </td>
 </tr>
@@ -119,11 +107,7 @@ Zenith is the decisive commander: it ranks options, states trade-offs and commit
 <td width="45%" valign="top"><img src="docs/screenshots/conscious-savant.jpg" alt="Brain diagram labelled Conscious Savant and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
-Savant is the evidence-obsessed researcher: it brings out possible causes, competing hypotheses and the evidence behind each one, and audits resources and risk before a verdict.
-
-- **`SUB-Q6.1-Savant*`** — Analytical & Exploratory Reasoning. Leads research by bringing out possible causes, competing hypotheses and the evidence behind each one, and sets the questions its two 6.1 experts should examine. Because 6.1 is the open exploration stage, it hands clear findings and open questions forward instead of delivering a final decision.
-- **`SUB-Q6.4-Savant`** — Interdisciplinary & Evidence-Based Reasoning. Manages teams by auditing resources, constraints, risks and the grounds of every decision. Runs its default sub-agents as an evidence-based loop that exposes the problem and gaps, compares effects and costs, questions future risks, forms a decision and audits evidence sufficiency.
-- **`SUB-Q6.3-Savant`** — First-Principles & Alternative Solution Reasoning. Breaks a problem down to its basic principles, then searches for alternative solution paths and for evidence that is still missing. Checks whether a synthesis rests on true fundamentals or on habit.
+Savant is the evidence-obsessed researcher. It is good at forming competing hypotheses, auditing resources, constraints and risk, and showing the evidence behind each claim. It breaks problems down to first principles and checks whether a conclusion rests on fundamentals or habit.
 
 </td>
 </tr>
