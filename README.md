@@ -18,6 +18,21 @@ SubQ Savant 1.4 has a **4M-token context window** and a **128K maximum output**.
 
 Long context is not memory by itself. The harness decides what stays, what is summarized, and what a sub-agent receives. The goal is simple: keep the evidence that matters in front of the model, and keep the model's answer traceable to that evidence.
 
+## Savant intelligence
+
+SubQ Savant 1.4 is the engine inside Savant-Harness: a **4M-token context window**, a **128K maximum output**, and effort set to **Low / High / Max**.
+
+Inside the harness it works on whole bodies of evidence at once: document sets, code trees, incident logs and earlier decisions stay in context together instead of being reduced to a few retrieved fragments. Answers stay traceable to that evidence, so a claim can be checked against the material it came from.
+
+On the 6.4 profiles it also orchestrates: it plans, delegates to sub-agents that each carry their own context and effort, and writes the final answer from the handoffs they return.
+
+## 7.1B tokens in 30 days
+
+<p align="center"><img src="docs/screenshots/09-usage-7.1b.jpg" alt="Usage panel for the SubQ account over the last 30 days: 7.1B tokens, 9.4K requests and $0.00 spend" width="100%"></p>
+<p align="center"><sub>The usage panel: 7.1B tokens, 9.4K requests, $0.00 spend over 30 days.</sub></p>
+
+On December 19, 2026, our SubQ console showed **7.1B tokens** across **9.4K requests** and **$0.00 spend** for the last 30 days: about 755K tokens per request. Spend is zero because SubQ currently offers Savant and Snap free of charge, not because this work would normally cost nothing. Whole document sets and code trees are read in one context instead of small retrieved fragments, several Savant agents work in parallel on the same material, and they re-read it across review rounds. One document-heavy project, for example, measures about 20M tokens in total, with a core of about 1.67M tokens that fits inside one 4M window. The panel shows only the account total, not a per-project split.
+
 ## Naming guide
 
 | Term | Meaning |
