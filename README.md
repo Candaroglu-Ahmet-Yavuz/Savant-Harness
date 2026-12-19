@@ -163,20 +163,20 @@ Only the three **6.4** Work models can orchestrate. A 6.3, 6.2, or 6.1 model run
 
 | Orchestrator | Management focus | Default sub-agents |
 |---|---|---|
-| `SUB-Q6.4-Robust` | Chaotic systems | `SUB-Q6.3-Vertex`, `SUB-Q6.3-Zenith`, `SUB-Q6.3-Savant` |
-| `SUB-Q6.4-Zenith` | Crisis management | `SUB-Q6.1-Savant`, `SUB-Q6.1-Robust`, `SUB-Q6.1-Vertex` |
-| `SUB-Q6.4-Savant` | Resource, risk and evidence | `SUB-Q6.2-Zenith`, `SUB-Q6.2-Robust`, `SUB-Q6.2-Vertex` |
+| `SUB‑Q6.4‑Robust` | Chaotic systems | 6.3 Vertex, 6.3 Zenith, 6.3 Savant |
+| `SUB‑Q6.4‑Zenith` | Crisis management | 6.1 Savant, 6.1 Robust, 6.1 Vertex |
+| `SUB‑Q6.4‑Savant` | Resource and risk | 6.2 Zenith, 6.2 Robust, 6.2 Vertex |
 
 ### The 6.4 Savant evidence loop
 
 | Step | Owner | Output |
 |---:|---|---|
-| 1 | `SUB-Q6.4-Savant` | Expose the problem, resources and gaps |
-| 2 | `SUB-Q6.2-Vertex` | Compare effects, costs and risks |
-| 3 | `SUB-Q6.2-Robust` | Question uncertainties and future risks |
-| 4 | `SUB-Q6.2-Zenith` | Form the reasoned solution decision |
-| 5 | `SUB-Q6.4-Savant` | Audit evidence and resource adequacy |
-| 6 | `SUB-Q6.4-Savant` | Delegate management to `SUB-Q6.4-Robust` or `SUB-Q6.4-Zenith` when needed |
+| 1 | `SUB‑Q6.4‑Savant` | Expose the problem, resources and gaps |
+| 2 | `SUB‑Q6.2‑Vertex` | Compare effects, costs and risks |
+| 3 | `SUB‑Q6.2‑Robust` | Question uncertainties and future risks |
+| 4 | `SUB‑Q6.2‑Zenith` | Form the reasoned solution decision |
+| 5 | `SUB‑Q6.4‑Savant` | Audit evidence and resource adequacy |
+| 6 | `SUB‑Q6.4‑Savant` | Delegate to 6.4 Robust or Zenith when needed |
 
 ### Handoff contract
 
