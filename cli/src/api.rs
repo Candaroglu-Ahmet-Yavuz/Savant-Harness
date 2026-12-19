@@ -536,6 +536,19 @@ pub fn chat_completion_with_max_tokens(
     })
 }
 
+/// Send a raw chat-completions body (used by the agent loop for tool calling).
+/// Returns the parsed JSON response; the key never leaves this module.
+pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let body_bytes =
+        serde_json::to_vec(body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+    let url = format!("{}/v1/chat/completions", api_base());
+    let resp = run_curl(&url, api_key, Some(&body_bytes))?;
+    if resp.status != 200 {
+        return Err(map_http_error(resp.status, &resp.body));
+    }
+    serde_json::from_str(&resp.body).map_err(|_| "Invalid JSON response from SubQ API.".to_string())
+}
+
 /// System prompt for the active Savant-Harness profile.
 pub fn profile_system_prompt(p: &Profile) -> String {
     let info = agent_info(p);

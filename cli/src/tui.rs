@@ -5,7 +5,7 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 
 use crate::{
-    agent_info, api, complete_input, crew, effort_label, format_cost, load_pricing, log_usage,
+    agent, agent_info, api, complete_input, crew, effort_label, format_cost, load_pricing, log_usage,
     profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, team, Pricing,
     Profile, SessionTotals, EXIT_OK,
 };
@@ -125,7 +125,7 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 21] = [
+pub const TUI_COMMANDS: [CmdSpec; 22] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
@@ -138,6 +138,7 @@ pub const TUI_COMMANDS: [CmdSpec; 21] = [
     CmdSpec { name: "/team", desc: "Toggle 6.4 team orchestration: on | off | reset" },
     CmdSpec { name: "/crew", desc: "List live herdr terminals via `hc ls`" },
     CmdSpec { name: "/peek", desc: "Read last 40 lines of a terminal: /peek <t>" },
+    CmdSpec { name: "/do", desc: "SubQ works in this folder (asks [y/N] before writes/commands): /do <task>" },
     CmdSpec { name: "/ask", desc: "Send to a terminal (with [y/N] confirm): /ask <t> <msg>" },
     CmdSpec { name: "/howto", desc: "Guides: /howto agents | /howto terminals" },
     CmdSpec { name: "/use", desc: "Open Team & Model picker (or /use <model>)" },
@@ -260,6 +261,8 @@ struct TuiApp {
     team_picker: Option<team::TeamDraft>,
     secret_input_mode: bool,
     pending_ask: Option<(String, String)>,
+    agent: Option<agent::AgentSession>,
+    agent_pending: Option<agent::PendingCall>,
 }
 
 impl TuiApp {
@@ -295,6 +298,8 @@ impl TuiApp {
             team_picker: None,
             secret_input_mode: false,
             pending_ask: None,
+            agent: None,
+            agent_pending: None,
         };
         app.push_welcome();
         app
@@ -499,6 +504,86 @@ impl TuiApp {
             &rows,
             Some("Duration is real elapsed time. SubQ default pricing: $0.10 in / $0.01 cache / $0.50 out per 1M."),
         );
+    }
+
+    fn cmd_do(&mut self, task: &str) {
+        if self.agent.is_some() {
+            self.push(LineStyle::Bold, "A /do task is already waiting for your y/N.");
+            self.push_blank();
+            return;
+        }
+        if api::resolve_api_key().is_none() {
+            self.push(LineStyle::Bold, "Not connected. Run /connect first (tools need the live engine).");
+            self.push_blank();
+            return;
+        }
+        let Ok(root) = std::env::current_dir() else {
+            self.push(LineStyle::Bold, "error: cannot read the current folder.");
+            self.push_blank();
+            return;
+        };
+        self.push(LineStyle::Dim, format!("Project folder: {}", root.display()));
+        self.agent = Some(agent::AgentSession::new(root, task));
+        self.agent_drive();
+    }
+
+    fn agent_drive(&mut self) {
+        let Some((key, _)) = api::resolve_api_key() else {
+            self.push(LineStyle::Bold, "error: key not found.");
+            self.agent = None;
+            return;
+        };
+        self.push(LineStyle::Dim, "SubQ is working…");
+        self.scroll_offset = 0;
+        let (c, r) = term_size();
+        self.render(c, r);
+        let effort = self.eff_api;
+        let Some(mut s) = self.agent.take() else { return };
+        match s.advance(&key, effort) {
+            Ok(agent::Next::Final(text)) => {
+                for l in text.lines() {
+                    self.push(LineStyle::Normal, l.to_string());
+                }
+                let u = &s.usage;
+                self.push(
+                    LineStyle::Dim,
+                    format!("task usage: in {} · cache {} · out {} · reasoning {} · total {} tok", u.prompt_tokens, u.cached_tokens, u.completion_tokens, u.reasoning_tokens, u.total_tokens),
+                );
+                self.push_blank();
+            }
+            Ok(agent::Next::NeedApproval(call)) => {
+                self.push(LineStyle::Bold, format!("SubQ wants to {}", call.describe()));
+                if call.name == "write_file" {
+                    let content = call.args["content"].as_str().unwrap_or("");
+                    for l in content.lines().take(12) {
+                        self.push(LineStyle::Dim, format!("  | {l}"));
+                    }
+                    if content.lines().count() > 12 {
+                        self.push(LineStyle::Dim, "  | […]");
+                    }
+                }
+                self.push(LineStyle::Dim, "Type y + Enter to allow, or Enter/Esc to deny.");
+                self.push_blank();
+                self.agent_pending = Some(call);
+                self.agent = Some(s);
+            }
+            Err(e) => {
+                self.push(LineStyle::Bold, format!("error: {e}"));
+                s.cancel();
+                self.push_blank();
+            }
+        }
+        self.scroll_offset = 0;
+    }
+
+    fn agent_answer(&mut self, approve: bool) {
+        self.agent_pending = None;
+        if let Some(s) = self.agent.as_mut() {
+            let shown = s.resolve(approve);
+            let first = shown.lines().next().unwrap_or("").to_string();
+            self.push(LineStyle::Dim, if approve { format!("done: {first}") } else { "denied".to_string() });
+        }
+        self.agent_drive();
     }
 
     fn cmd_status_card(&mut self) {
@@ -900,6 +985,15 @@ impl TuiApp {
             self.cmd_peek_card(arg.trim());
             return false;
         }
+        if text == "/do" {
+            self.push(LineStyle::Dim, "Usage: /do <task>  (SubQ works in this folder; every write and command asks [y/N])");
+            self.push_blank();
+            return false;
+        }
+        if let Some(task) = text.strip_prefix("/do ") {
+            self.cmd_do(task.trim());
+            return false;
+        }
         if text == "/ask" {
             self.push(
                 LineStyle::Dim,
@@ -1251,6 +1345,7 @@ impl TuiApp {
             || self.cmd_menu_dismissed
             || self.secret_input_mode
             || self.pending_ask.is_some()
+            || self.agent_pending.is_some()
         {
             return Vec::new();
         }
@@ -1473,6 +1568,9 @@ impl TuiApp {
             let ph_owned: String;
             let ph_str: &str = if self.secret_input_mode {
                 "Paste SubQ API key (hidden) · Enter to verify · Esc to cancel"
+            } else if let Some(ref call) = self.agent_pending {
+                ph_owned = format!("Allow {}? [y/N] · type y + Enter to allow", truncate_chars(&call.describe(), 60));
+                &ph_owned
             } else if let Some((ref target, _)) = self.pending_ask {
                 ph_owned = format!("Send to {target}? [y/N] · type y + Enter to confirm");
                 &ph_owned
@@ -1688,7 +1786,11 @@ pub fn run_tui() -> u8 {
         match b {
             0x03 => {
                 // Ctrl+C: cancel confirm/secret input, clear buffer, or exit cleanly if empty
-                if let Some((target, _)) = app.pending_ask.take() {
+                if app.agent_pending.is_some() {
+                    app.buf.clear();
+                    app.cursor = 0;
+                    app.agent_answer(false);
+                } else if let Some((target, _)) = app.pending_ask.take() {
                     app.buf.clear();
                     app.cursor = 0;
                     app.push(
@@ -1720,7 +1822,11 @@ pub fn run_tui() -> u8 {
                 }
             }
             b'\r' | b'\n' => {
-                if let Some((target, msg)) = app.pending_ask.take() {
+                if app.agent_pending.is_some() {
+                    let ans: String = app.buf.drain(..).collect();
+                    app.cursor = 0;
+                    app.agent_answer(matches!(ans.trim().to_ascii_lowercase().as_str(), "y" | "yes"));
+                } else if let Some((target, msg)) = app.pending_ask.take() {
                     let ans: String = app.buf.drain(..).collect();
                     app.cursor = 0;
                     if matches!(ans.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
@@ -1751,7 +1857,7 @@ pub fn run_tui() -> u8 {
                         app.cmd_menu_dismissed = false;
                         if matches!(
                             picked,
-                            "/effort" | "/info" | "/peek" | "/ask" | "/sub" | "/sub-effort"
+                            "/effort" | "/info" | "/peek" | "/ask" | "/do" | "/sub" | "/sub-effort"
                         ) {
                             let pre = format!("{picked} ");
                             app.buf = pre.chars().collect();

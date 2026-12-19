@@ -116,7 +116,7 @@ A team run is capped at **3 sub-agents** and **5 API calls** per user message: o
 | Task Router | Classify the task; select discipline, profile and orchestrator. | Planned |
 | Agent Orchestrator | Call the admiral and needed sub-agents; enforce ownership, time, cost and handoff limits. | Implemented |
 | Shared State | Store file findings, errors, decisions, KPI/OKR targets and test results. | Planned |
-| Terminal Executor | Run approved commands and code changes in an isolated environment. | Planned |
+| Terminal Executor | Run approved commands and code changes. | Partial: `subq` `/do` runs approval-gated tools in the project folder; an isolated sandbox is planned |
 | Verification Engine | Verify the solution with real terminal output and independent tests. | Planned |
 | Optimization Engine | Improve routing rules from KPI, OKR and benchmark feedback. | Planned |
 
@@ -161,7 +161,8 @@ The `subq` command is a Rust binary of about 1.3 MB with a full-screen terminal 
 <p align="center"><img src="docs/screenshots/08-cli.jpg" alt="The subq full-screen terminal UI with the 12 Work models and the orchestrator and sub-agent picker" width="100%"></p>
 <p align="center"><sub>The full-screen <code>subq</code> terminal: 12 models, orchestrator and three sub-agent slots.</sub></p>
 
-- Commands: `/connect`, `/status`, `/models`, `/orchestrator`, `/subagents`, `/use`, `/effort`, `/sub`, `/team`, `/usage`.
+- Commands: `/connect`, `/status`, `/models`, `/orchestrator`, `/subagents`, `/use`, `/effort`, `/sub`, `/team`, `/usage`, `/do`.
+- `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 16 model calls.
 - The same live team run as the desktop app.
 - `subq models|orchestrator|subagents` with `--json`.
 
@@ -237,7 +238,7 @@ export SUBQ_API_KEY=...
 - Snap models are available on the account but are not used yet.
 - Files and photos selected in the desktop app are not uploaded. They are shown locally only.
 - Persistent chat history across restarts is not implemented.
-- The Terminal Executor, independent Verification Engine, and Optimization Engine are planned.
+- `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The independent Verification Engine and Optimization Engine are planned.
 - The `subq memory` commands, Snap decision-model integration, agent training/teacher loop, and account sign-in are planned.
 - Agents are currently slots with identity and a system prompt, not trained models.
 - The engine window is 4M tokens; maximum output is 128K tokens.
@@ -246,7 +247,8 @@ export SUBQ_API_KEY=...
 
 | Item | Status |
 |---|---|
-| Terminal Executor with approved command execution | Planned |
+| Terminal Executor: approval-gated tools in the project folder (`/do`) | Implemented in `subq` (CLI only) |
+| Terminal Executor: isolated sandbox and desktop-app support | Planned |
 | Independent Verification Engine | Planned |
 | Optimization Engine | Planned |
 | Persistent chat history across restarts | Planned |

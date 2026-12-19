@@ -15,6 +15,7 @@ use std::io::{BufRead, IsTerminal, Read, Write};
 use std::os::fd::AsRawFd;
 use std::process::ExitCode;
 
+mod agent;
 mod api;
 mod crew;
 mod team;
@@ -563,6 +564,52 @@ pub fn send_chat_or_mock(
     let reply = harness_core::orchestrator::run_mock(request).map_err(str::to_owned)?;
     let metrics = ReplyMetrics::measure(text, &reply, prev_context_tokens, t0.elapsed(), pricing);
     Ok((reply, metrics, false))
+}
+
+/// `/do <task>` in line mode: SubQ works with tools in the current folder; writes and commands need y/N.
+fn run_do_line(task: &str, effort: &str) {
+    let Some((key, _)) = api::resolve_api_key() else {
+        println!("Not connected. Run /connect first (tools need the live engine).");
+        return;
+    };
+    let Ok(root) = std::env::current_dir() else {
+        println!("error: cannot read the current folder.");
+        return;
+    };
+    println!("Project folder: {}", root.display());
+    let mut s = agent::AgentSession::new(root, task);
+    loop {
+        match s.advance(&key, effort) {
+            Ok(agent::Next::Final(text)) => {
+                println!("\n{text}\n");
+                let u = &s.usage;
+                println!("task usage: in {} · cache {} · out {} · reasoning {} · total {} tok", u.prompt_tokens, u.cached_tokens, u.completion_tokens, u.reasoning_tokens, u.total_tokens);
+                return;
+            }
+            Ok(agent::Next::NeedApproval(call)) => {
+                println!("SubQ wants to {}", call.describe());
+                if call.name == "write_file" {
+                    let c = call.args["content"].as_str().unwrap_or("");
+                    let shown: String = c.chars().take(600).collect();
+                    println!("---\n{shown}{}\n---", if c.chars().count() > 600 { "\n[…]" } else { "" });
+                }
+                print!("Allow? [y/N] ");
+                let _ = std::io::stdout().flush();
+                let mut ans = String::new();
+                let yes = match std::io::stdin().read_line(&mut ans) {
+                    Ok(n) if n > 0 => matches!(ans.trim().to_ascii_lowercase().as_str(), "y" | "yes"),
+                    _ => false,
+                };
+                let shown = s.resolve(yes);
+                println!("{}", if yes { format!("done: {}", shown.lines().next().unwrap_or("")) } else { "denied".to_string() });
+            }
+            Err(e) => {
+                println!("error: {e}");
+                s.cancel();
+                return;
+            }
+        }
+    }
 }
 
 fn resolve_model(area: &str, model: &str) -> Result<Profile, u8> {
@@ -1396,7 +1443,7 @@ enum ReadOutcome {
     Eof,
 }
 
-const SHELL_COMMANDS: [&str; 20] = [
+const SHELL_COMMANDS: [&str; 21] = [
     "/connect",
     "/disconnect",
     "/status",
@@ -1410,6 +1457,7 @@ const SHELL_COMMANDS: [&str; 20] = [
     "/crew",
     "/peek",
     "/ask",
+    "/do",
     "/howto",
     "/use",
     "/effort",
@@ -1881,6 +1929,14 @@ fn interactive_shell() -> u8 {
                 }
                 Err(e) => println!("error: {e}"),
             }
+            continue;
+        }
+        if text == "/do" {
+            println!("Usage: /do <task>  (SubQ works in this folder; every write and command asks [y/N])");
+            continue;
+        }
+        if let Some(task) = text.strip_prefix("/do ") {
+            run_do_line(task.trim(), eff_api);
             continue;
         }
         if text == "/ask" {
