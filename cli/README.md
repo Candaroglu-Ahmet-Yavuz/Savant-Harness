@@ -56,13 +56,14 @@ when attached to a TTY (or a plain line REPL when piped), exiting with code `0`.
 | `/sub [1\|2\|3 <model\|off>]` | Shows or configures the 3 sub-agent slots for the active `6.4` orchestrator (`1-12`, model ID, or `off`) |
 | `/sub-effort <1\|2\|3> <low\|high\|max>` | Sets an individual reasoning effort (`Low`, `High`, `Max`) for sub-agent slot 1, 2, or 3 |
 | `/team [on\|off\|reset]` | Enables/disables real 6.4 multi-agent orchestration (default: `on`) or resets the 3 slots to the MASTER team |
+| `/do <task>` | SubQ Savant 1.4 works in the current folder with tools; every write and command asks `[y/N]` first (see below) |
 | `/crew` | Runs `hc ls` and shows live `herdr` terminals (address, agent, status) |
 | `/peek <t>` | Runs `hc read --lines 40 <t>` to inspect a terminal screen (read-only) |
 | `/ask <t> <message>` | Sends a message via `hc send <t> <message>` after explicit `Send to <t>? [y/N]` confirmation |
 | `/howto agents` | Interactive guide explaining sub-agents, 6.4 orchestrators, handoff steps, and token/cost limits |
 | `/howto terminals` | Interactive guide explaining `hc` terminal management, crew roles, and safety rules |
 | `/use [model\|1-12]` | Opens the 12-model selector in TUI or switches the active model directly |
-| `/effort <low\|high\|max>` | Sets `reasoning_effort` (`Low`, `High`, `Max`; default `High`; legacy `light`/`medium` accepted) |
+| `/effort <low\|high\|max>` | Sets `reasoning_effort` (`Low`, `High`, `Max`; default `Max`; legacy `light`/`medium` accepted) |
 | `/info [model]` | Shows thinking capability, expertise, context budget, role, and orchestration eligibility |
 | `/usage` | Shows session totals: requests, input/cache/output/reasoning/total tokens, elapsed duration (s and min), and cost |
 | `/clear` | Clears the TUI conversation area and session chat history |
@@ -73,6 +74,17 @@ when attached to a TTY (or a plain line REPL when piped), exiting with code `0`.
 Terminal styling uses only default terminal colors with bold/dim/reverse
 emphasis, and automatically disables ANSI escapes when `NO_COLOR` is set or
 output is not a TTY.
+
+## Working in a folder: /do
+
+`/do <task>` lets SubQ Savant 1.4 work in the folder `subq` was started in, with
+four tools: `list_dir`, `read_file`, `write_file` and `run_command`.
+
+- Reading is automatic. Every write and every command is shown and waits for `y`.
+- Paths are confined to the folder.
+- Secret-looking files and dangerous commands are refused.
+- Commands run with a cleaned environment (no API keys or tokens).
+- A task stops after 16 model calls.
 
 ## Subcommands
 
@@ -119,15 +131,15 @@ Run `/howto agents` inside `subq` anytime for the built-in guide.
   - 6 rows: `Orchestrator`, `Sub-agent 1`, `Sub-agent 2`, `Sub-agent 3`, `Model` (active when Orchestrator is `Off`), and `Reset team`.
   - Keys: `Tab` / `Shift+Tab` switch rows, `↑`/`↓` cycle models or `Off`, `←`/`→` adjust per-row effort (`Low` / `High` / `Max`), `Enter` applies (or resets to MASTER on `Reset team`), `Esc` cancels.
 - **MASTER defaults & rules:**
-  - Switching to a `6.4` orchestrator loads its MASTER 3-slot team at `High` effort in execution order.
+  - Switching to a `6.4` orchestrator loads its MASTER 3-slot team at `Max` effort in execution order.
   - Each slot can use any of the 12 Work models (including another `6.4` model) or `Off`, **except** the orchestrator's own model and duplicate slots.
   - Each active sub-agent runs with its own configured effort (`Low` / `High` / `Max`).
   - Turning all 3 slots `Off` runs a single orchestrator call (`All sub-agents are Off — single orchestrator call.`).
   - The hard cap of **≤ 5 API calls** per turn (`1` plan + up to `3` sub-agents + `1` final) always holds.
   - `/team reset` restores the active orchestrator's MASTER team.
 - **Status bar format:**
-  - Orchestrated mode: `Orch 6.4-Savant(Max) · Subs 6.2-Vertex(H) 6.2-Robust(H) 6.2-Zenith(H)` (`off` for disabled slots).
-  - Single-model mode: `Model 6.2-Zenith(High)`.
+  - Orchestrated mode: `Orch 6.4-Savant(Max) · Subs 6.2-Vertex(M) 6.2-Robust(M) 6.2-Zenith(M)` (`off` for disabled slots).
+  - Single-model mode: `Model 6.2-Zenith(Max)`.
 
 ## Team & Terminals
 
@@ -144,7 +156,7 @@ Run `/howto terminals` inside `subq` anytime for the built-in guide.
   - `/models-live` — queries `GET /v1/models` to list all live models on the connected SubQ account.
 - **Strict safety boundaries:** `subq` never invokes `hc kill`, `hc rm`, or `hc run`.
   If an agent suggests terminal work in a reply, it only suggests the command —
-  it never executes terminal commands on its own.
+  shell commands run only inside `/do`, after you type `y`.
 
 ## Pricing & Usage
 

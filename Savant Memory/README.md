@@ -2,6 +2,8 @@
 
 Tiered memory for Savant-Harness: **Index → Summary → Compact → Raw**. Source: `MEMORY-MIMARISI.md` (Turkish design, v1, 17 Dec 2026), kept in this folder unchanged.
 
+Project overview: [main README](../README.md).
+
 **Principle:** memory sets context quality, but memory alone is not intelligence. A wrong memory is worse than none, so *memory + verification = reliability on long projects*. The memory lives in the harness, not in the model: every session starts fresh and the harness hands the right branch back to the context.
 
 ## The four layers

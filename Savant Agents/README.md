@@ -2,6 +2,10 @@
 
 One markdown file per core Work agent of Savant-Harness (12 files). Each file: identity table, how the agent works in English and Turkish, default team or parent orchestrator.
 
+The agents form the conscious layer, as four characters: Robust, Vertex, Zenith and Savant. The subconscious under all of them is the SubQuadratic engine, SubQ Savant 1.4. See [Conscious and subconscious](../README.md#conscious-and-subconscious) in the main README.
+
+<p align="center"><img src="../docs/screenshots/10-conscious-subconscious.jpg" alt="Four brain diagrams: the conscious layer is Vertex, Zenith, Robust or Savant, and the subconscious in all four is SubQuadratic" width="100%"></p>
+
 | Agent | Generation | Discipline | Context | Role | Orchestrator |
 |---|---|---|---|---|---|
 | [SUB-Q6.4-Robust](SUB-Q6.4-Robust.md) | 6.4 | Reflectical | 4M | Admiral | Yes |

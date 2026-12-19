@@ -2,6 +2,8 @@
 
 Design and reference documents for the Savant-Harness agents. Harness = teacher; agents = conscious layer; **SubQ Savant 1.4** = subconscious engine. All profiles are harness profiles on one real engine, not separately trained models.
 
+The four characters and their models are explained in [Conscious and subconscious](../README.md#conscious-and-subconscious) in the main README.
+
 | File | What it is |
 |---|---|
 | `SAVANT-12-AGENTS.md` | How the 12 core Work agents work together and one by one (English + Turkish, 600–1000 characters each) |
