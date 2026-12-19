@@ -77,14 +77,14 @@ output is not a TTY.
 
 ## Working in a folder: /do
 
-`/do <task>` lets SubQ Savant 1.4 work in the folder `subq` was started in, with
-four tools: `list_dir`, `read_file`, `write_file` and `run_command`.
+`/do <task>` gives SubQ Savant 1.4 four tools (`list_dir`, `read_file`,
+`write_file`, `run_command`) to work in the folder where `subq` was started.
 
-- Reading is automatic. Every write and every command is shown and waits for `y`.
-- Paths are confined to the folder.
-- Secret-looking files and dangerous commands are refused.
-- Commands run with a cleaned environment (no API keys or tokens).
-- A task stops after 16 model calls.
+- It reads on its own; each write and each command is displayed first and needs `y`.
+- It cannot reach paths outside the folder.
+- Files that look secret and dangerous commands are rejected.
+- Commands execute in a cleaned environment, without API keys or tokens.
+- One task ends after 16 model calls.
 
 ## Subcommands
 

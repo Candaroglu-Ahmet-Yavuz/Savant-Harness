@@ -367,6 +367,8 @@ No dates are promised. Working scope comes before broad but incomplete claims.
 
 Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-token prompt containing the project's design documents and a fact sheet, and a 9,940-token answer (7,063 of them reasoning). The example session, wording details and the screenshots were added by hand before commit.
 
+Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand.
+
 ## License
 
 License TBD. No `LICENSE` file has been chosen yet.
