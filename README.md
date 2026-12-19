@@ -2,6 +2,8 @@
 
 A long-context desktop and terminal workspace for orchestrating specialist profiles on SubQ Savant 1.4.
 
+<p align="center"><img src="docs/screenshots/01-night-chat.jpg" alt="Savant-Harness desktop app in the Night theme: chat, sidebar, model picker and the Context panel" width="100%"></p>
+
 ## What it is
 
 Savant-Harness is the product: a harness around a swappable engine. The current engine is **SubQ Savant 1.4**, exposed as `subq-savant-1.4` through an OpenAI-compatible API at `https://api.subq.ai/v1`.
@@ -62,6 +64,9 @@ Chat profiles are orchestration profiles, not separate base models. Stark is str
 | 6.2 | `SUB-Q6.2-Stark` | `SUB-Q6.2-Grand` | `SUB-Q6.2-Flash` |
 | 6.1 | `SUB-Q6.1-Stark` | `SUB-Q6.1-Grand` | `SUB-Q6.1-Flash` |
 
+<p align="center"><img src="docs/screenshots/03-model-picker.jpg" alt="Model picker grouped by generation 6.4, 6.3, 6.2 and 6.1" width="100%"></p>
+<p align="center"><sub>The model picker: four generations, 4M to 1M context, effort set separately (Low / High / Max).</sub></p>
+
 ## Orchestration
 
 Only the three **6.4** Work models can orchestrate. A 6.3, 6.2, or 6.1 model runs as a direct specialist call. The orchestrator is chosen by the problem's management need, not by version rank alone.
@@ -93,6 +98,17 @@ Every handoff carries: `source`, `target`, `problem`, `evidence`, `alternatives`
 
 A team run is capped at **3 sub-agents** and **5 API calls** per user message: one planning call, up to three sub-agent calls, and one final synthesis call. If a step fails, it is marked failed and the run continues with the handoff notes that are available.
 
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/04-orchestrator-picker.jpg" alt="Orchestrator and three sub-agent slots, each with its own effort"></td>
+<td width="50%"><img src="docs/screenshots/06-agents-locked.jpg" alt="Agents page: only 6.4 models can orchestrate; the rest are locked"></td>
+</tr>
+<tr>
+<td align="center"><sub>Orchestrator plus up to three sub-agents, each with its own effort.</sub></td>
+<td align="center"><sub>Only 6.4 models can orchestrate; every other profile is locked.</sub></td>
+</tr>
+</table>
+
 ## Harness layers
 
 | Layer | Responsibility | Status |
@@ -107,6 +123,23 @@ A team run is capped at **3 sub-agents** and **5 API calls** per user message: o
 ## Desktop app
 
 The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 13 MB and currently targets Linux/WebKitGTK.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/02-light-theme.jpg" alt="Light theme"></td>
+<td width="50%"><img src="docs/screenshots/05-live-answer-metrics.jpg" alt="Live answer with per-reply token, latency and cost line"></td>
+</tr>
+<tr>
+<td align="center"><sub>Light and Night themes.</sub></td>
+<td align="center"><sub>A live reply with its real token, latency and cost line.</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/07-dashboard.jpg" alt="Dashboard: daily tokens, model share, effort and hour-by-day heat map"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Dashboard: tokens by day, model share, effort split and an hour-by-day map.</sub></td>
+</tr>
+</table>
 
 - Chat and Work areas.
 - Light and Night themes.
@@ -124,6 +157,9 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 ## CLI
 
 The `subq` command is a Rust binary of about 1.3 MB with a full-screen terminal UI.
+
+<p align="center"><img src="docs/screenshots/08-cli.jpg" alt="The subq full-screen terminal UI with the 12 Work models and the orchestrator and sub-agent picker" width="100%"></p>
+<p align="center"><sub>The full-screen <code>subq</code> terminal: 12 models, orchestrator and three sub-agent slots.</sub></p>
 
 - Commands: `/connect`, `/status`, `/models`, `/orchestrator`, `/subagents`, `/use`, `/effort`, `/sub`, `/team`, `/usage`.
 - The same live team run as the desktop app.
@@ -192,6 +228,7 @@ export SUBQ_API_KEY=...
 | `Savant Agents/` | Per-agent files |
 | `AI agents/` | Agent design material |
 | `Savant Memory/` | Memory design material |
+| `docs/screenshots/` | Screenshots used in this README |
 | `packaging/` | Install scripts, including `install-user.sh` |
 
 ## Honest limits
@@ -222,7 +259,7 @@ No dates are promised. Working scope comes before broad but incomplete claims.
 
 ## How this README was written
 
-Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-token prompt containing the project's design documents and a fact sheet, and a 9,940-token answer (7,063 of them reasoning). The example session and a few wording details were corrected by hand before commit.
+Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-token prompt containing the project's design documents and a fact sheet, and a 9,940-token answer (7,063 of them reasoning). The example session, wording details and the screenshots were added by hand before commit.
 
 ## License
 
