@@ -9,7 +9,7 @@ import {
   type EngineStatus,
 } from "./backend";
 import { loadAgentCatalog } from "./agents-data";
-import { TEAM_ENVIRONMENT } from "./team-env";
+import { DESKTOP_RUNTIME, TEAM_ENVIRONMENT } from "./team-env";
 import {
   activeSubs,
   defaultSelection,
@@ -578,7 +578,34 @@ function systemPromptFor(area: Area, modelId: string): string {
   } catch {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
-  return `${base}\n\n${TEAM_ENVIRONMENT}`;
+  return `${base}\n\n${TEAM_ENVIRONMENT}\n\n${DESKTOP_RUNTIME}`;
+}
+
+// The desktop chat has no tool loop. If the model still answers with a raw
+// tool-call JSON object (e.g. {"tool": "hc", "args": {"command": "list"}}),
+// ask it once more to answer in plain language instead of showing the JSON.
+const TOOL_JSON_RETRY =
+  "Your previous reply was a raw tool-call JSON. This desktop chat has no tools, so do not call or describe tools. Answer my previous message directly in plain natural language, in the same language.";
+const TOOL_JSON_FALLBACK =
+  "I can't check files or folders from this desktop chat, because it has no file or command tools. I can only answer from our conversation.";
+
+export function isRawToolCallJson(text: string): boolean {
+  let t = text.trim();
+  const fence = t.match(/^```[a-zA-Z]*\s*([\s\S]*?)\s*```$/);
+  if (fence) t = fence[1].trim();
+  if (!t.startsWith("{") || !t.endsWith("}")) return false;
+  try {
+    const v = JSON.parse(t);
+    if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+    const keys = Object.keys(v);
+    if (typeof v.tool === "string" || typeof v.name === "string" && ("args" in v || "arguments" in v || "parameters" in v)) {
+      return keys.every((k) => ["tool", "name", "args", "arguments", "parameters", "command", "id"].includes(k));
+    }
+    if (typeof v.function === "object" && v.function) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 // --- Team run (Work + 6.4 orchestrator, live engine only) ------------------
@@ -765,7 +792,7 @@ async function runTeamFlow(args: {
       orchEffortLabel,
     );
     finish(step, reply);
-    finalText = reply.text;
+    finalText = isRawToolCallJson(reply.text) ? TOOL_JSON_FALLBACK : reply.text;
   } catch (err) {
     fail(step, err, startedAt);
     finalText = `Final orchestrator synthesis failed (${step.note ?? "unknown error"}). Available sub-agent handoff notes:\n\n${notesText}`;
@@ -882,7 +909,27 @@ export async function submitMessage(attachments?: AttachmentEntry[]): Promise<vo
       return;
     }
     try {
-      const live = await sendChat(area, modelId, effort, systemPromptFor(area, modelId), liveMessages);
+      let live = await sendChat(area, modelId, effort, systemPromptFor(area, modelId), liveMessages);
+      if (isRawToolCallJson(live.text)) {
+        const retryMessages = [
+          ...liveMessages,
+          { role: "assistant", content: live.text },
+          { role: "user", content: TOOL_JSON_RETRY },
+        ];
+        const first = live;
+        const second = await sendChat(area, modelId, effort, systemPromptFor(area, modelId), retryMessages);
+        live = {
+          ...second,
+          text: isRawToolCallJson(second.text) ? TOOL_JSON_FALLBACK : second.text,
+          usage: {
+            prompt: first.usage.prompt + second.usage.prompt,
+            completion: first.usage.completion + second.usage.completion,
+            cached: first.usage.cached + second.usage.cached,
+            reasoning: first.usage.reasoning + second.usage.reasoning,
+          },
+          ms: first.ms + second.ms,
+        };
+      }
       const liveText =
         attachments && attachments.length > 0
           ? `${live.text}\n${attachments.length} attachment(s) received (not uploaded)`
