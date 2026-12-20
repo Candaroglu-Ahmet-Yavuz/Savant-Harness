@@ -13,10 +13,10 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 | Facts hidden in documents of about 100 thousand to 3 million tokens | **100%** (10 of 10 at all five sizes) | no other model measured |
 | Python coding, sets 1 and 2, SUB-Q6.1-Savant | **95%** (38 of 40) | Muse Wonder 1.0: 85% |
 | Python coding, set 3, SUB-Q6.4-Zenith | **100%** (20 of 20) | Gemini 4 Carbon: not run on this set |
-| MMLU-Pro subset, 10 questions, SUB-Q6.4-Robust | **80%** (8 of 10) | same engine without a harness: 70%; Gemini 4 Carbon: 80% |
+| MMLU-Pro subset, 10 questions, SUB-Q6.4-Robust | **90%** (9 of 10) | same engine without a harness: 70%; Gemini 4 Carbon: 80% |
 | Five hard questions asked again, SUB-Q6.4-Robust | **80%** (4 of 5) | same engine without a harness: 20%, 0%, 0% |
 
-These are our strongest rows. Read the conditions with the numbers: in the coding sets our agents ran at effort Max and the compared models at High, and some compared models scored higher than our agents (on sets 1 and 2 Gemini 4 Carbon solved 40 of 40 and Claude Opus 5.5 39 of 40). Five of the ten MMLU-Pro questions, and all of the five hard ones, were studied before the retest, so those rows show mistakes corrected more than general gain. You can check them yourself: the questions, the recorded answers and the commands to recount every score are in [benchmarks](benchmarks/). All conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
+These are our strongest rows. Read the conditions with the numbers: in the coding sets our agents ran at effort Max and the compared models at High, and some compared models scored higher than our agents (on sets 1 and 2 Gemini 4 Carbon solved 40 of 40 and Claude Opus 5.5 39 of 40). Five of the ten MMLU-Pro questions, and all of the five hard ones, were studied before the retest and instructions in the identity were written while studying them, so those rows show mistakes corrected more than general gain. The 90% is one run. You can check them yourself: the questions, the recorded answers and the commands to recount every score are in [benchmarks](benchmarks/). All conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
 
 ## What it is
 
@@ -241,6 +241,10 @@ The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal 
 - The three Zenith agents can consult Snap here too.
 - `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 16 model calls.
 - `subq models` lists the 12 Work agents (`--area chat` for the Chat profiles).
+
+## Reading and saving a conversation
+
+In the `subq` screen the mouse wheel and PgUp/PgDn scroll, also while an answer is being written; Home and End on an empty line jump to the start and the end. `/save` writes the whole conversation to a new file on the Desktop (or `/save <path>`); it never overwrites a file.
 
 ## Python tool (optional)
 

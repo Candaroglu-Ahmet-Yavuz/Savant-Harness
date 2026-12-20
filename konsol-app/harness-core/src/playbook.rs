@@ -157,6 +157,11 @@ fn thinking(message: &str) -> Option<String> {
         let fallback = by_form(&text);
         let all = library()["methods"].as_array()?;
         hits = fallback.iter().filter_map(|id| all.iter().find(|m| m["id"] == **id)).map(|m| (0, m)).collect();
+    } else if hits.len() == 1 {
+        // One matched word must not drop the check the form of the question asks for.
+        let all = library()["methods"].as_array()?;
+        let form = by_form(&text).iter().find(|id| hits[0].1["id"] != **id);
+        hits.extend(form.and_then(|id| all.iter().find(|m| m["id"] == *id)).map(|m| (0, m)));
     }
     let cards: Vec<String> = hits
         .iter()
@@ -295,6 +300,18 @@ mod thinking_cards {
         assert!(options.contains("Analysis:") && options.contains("Reflective:"));
         let formula = thinking("Solve $$3x = 6$$ for x.").unwrap();
         assert!(formula.contains("First principles:"));
+    }
+
+    #[test]
+    fn a_word_naming_a_change_calls_the_opposition_method() {
+        let cards = thinking("Which idea drove the reformers in this renaissance text? A) one B) two C) three").unwrap();
+        assert!(cards.contains("Dialectical:"), "{cards}");
+    }
+
+    #[test]
+    fn one_matched_word_keeps_the_card_of_the_form() {
+        let cards = thinking("Which did the reformers hold? A) one B) two C) three").unwrap();
+        assert!(cards.contains("Dialectical:") && cards.contains("Analysis:"), "{cards}");
     }
 
     #[test]

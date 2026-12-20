@@ -56,6 +56,8 @@ fn busy_keys(bytes: &[u8], scroll: &mut usize, queued: &mut std::collections::Ve
                 match seq {
                     b"5~" => *scroll = scroll.saturating_add(8),
                     b"6~" => *scroll = scroll.saturating_sub(8),
+                    b"H" | b"1~" | b"7~" => *scroll = usize::MAX / 2,
+                    b"F" | b"4~" | b"8~" => *scroll = 0,
                     mouse if mouse.first() == Some(&b'<') => match wheel(mouse) {
                         Some(true) => *scroll = scroll.saturating_add(WHEEL_LINES),
                         Some(false) => *scroll = scroll.saturating_sub(WHEEL_LINES),
@@ -82,6 +84,22 @@ fn waiting_input() -> Vec<u8> {
     }
     let n = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
     buf[..usize::try_from(n).unwrap_or(0)].to_vec()
+}
+
+/// `/save`: the conversation as shown, in a new file. No file is overwritten.
+fn save_chat(chat: &str, arg: &str, home: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let path = match arg.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if arg.is_empty() => {
+            let desktop = home.join("Desktop");
+            let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
+            (if desktop.is_dir() { desktop } else { home.to_path_buf() }).join(format!("subq-chat-{seconds}.md"))
+        }
+        None => std::path::PathBuf::from(arg),
+    };
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::io::Write::write_all(&mut file, format!("{chat}\n").as_bytes()).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 struct TuiGuard {
@@ -197,7 +215,7 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 21] = [
+pub const TUI_COMMANDS: [CmdSpec; 22] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
@@ -206,6 +224,7 @@ pub const TUI_COMMANDS: [CmdSpec; 21] = [
     CmdSpec { name: "/crew", desc: "List live herdr terminals via `hc ls`" },
     CmdSpec { name: "/peek", desc: "Read last 40 lines of a terminal: /peek <t>" },
     CmdSpec { name: "/python", desc: "Sandboxed Python: /python on|off" },
+    CmdSpec { name: "/save", desc: "Write the whole conversation to a file: /save [path]" },
     CmdSpec { name: "/folder", desc: "Let Work agents read a folder: /folder <path> | off" },
     CmdSpec { name: "/verify", desc: "Write code, run it in a sandbox, fix until the checks pass: /verify <task>" },
     CmdSpec { name: "/do", desc: "SubQ works in this folder (asks [y/N] before writes/commands): /do <task>" },
@@ -496,7 +515,7 @@ impl TuiApp {
         self.push_table_card(
             "Commands & Keys",
             &rows,
-            Some("Keys: ←/→ Home/End Backspace/Del · ↑/↓ history · wheel/PgUp/PgDn scroll · Shift+drag select · Tab complete · Ctrl+L clear"),
+            Some("Keys: ←/→ Home/End Backspace/Del · ↑/↓ history · wheel/PgUp/PgDn scroll · Home/End on an empty line: top/bottom · Shift+drag select · Tab complete · Ctrl+L clear"),
         );
     }
 
@@ -1047,6 +1066,16 @@ impl TuiApp {
             let mut message = String::new();
             crate::python_command(text, &mut self.python, &mut |s| message = s.to_string());
             self.push(LineStyle::Dim, message);
+            return false;
+        }
+        if text == "/save" || text.starts_with("/save ") {
+            let chat: Vec<&str> = self.lines.iter().map(|line| line.text.as_str()).collect();
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+            let note = match save_chat(&chat.join("\n"), text.trim_start_matches("/save").trim(), &home) {
+                Ok(path) => format!("Conversation written to {}", path.display()),
+                Err(e) => format!("Not written: {e}"),
+            };
+            self.push(LineStyle::Dim, note);
             return false;
         }
         if text == "/folder" || text.starts_with("/folder ") {
@@ -1821,9 +1850,16 @@ pub fn run_tui() -> u8 {
                             }
                         }
                         b"H" | b"1~" | b"7~" => {
+                            // Nothing typed: Home shows the start of the conversation.
+                            if app.buf.is_empty() {
+                                app.scroll_offset = usize::MAX / 2;
+                            }
                             app.cursor = 0;
                         }
                         b"F" | b"4~" | b"8~" => {
+                            if app.buf.is_empty() {
+                                app.scroll_offset = 0;
+                            }
                             app.cursor = app.buf.len();
                         }
                         b"3~" => {
@@ -1953,5 +1989,17 @@ mod busy_input {
         let mut all = String::new();
         std::io::Read::read_to_string(&mut typed, &mut all).unwrap();
         assert_eq!(all, "az");
+    }
+
+    #[test]
+    fn save_writes_the_conversation_once_and_never_overwrites() {
+        let home = std::env::temp_dir().join(format!("subq-save-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Desktop")).unwrap();
+        let first = save_chat("› soru\ncevap", "", &home).unwrap();
+        assert!(first.starts_with(home.join("Desktop")));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "› soru\ncevap\n");
+        assert_eq!(save_chat("x", "~/a.md", &home).unwrap(), home.join("a.md"));
+        assert!(save_chat("y", "~/a.md", &home).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

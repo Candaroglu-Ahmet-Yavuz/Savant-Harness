@@ -46,12 +46,13 @@ Muse's set 3 file had one missing closing quote; it was added, the code unchange
 Ten questions from [TIGER-Lab/MMLU-Pro](https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro) (tagged MIT on the dataset page), in [`mmlu-pro-10.jsonl`](mmlu-pro-10.jsonl), and ten decision questions of our own, in [`decisions-10.jsonl`](decisions-10.jsonl). The recorded answers of every run are in [`answers/`](answers/). Recount any score without calling a model:
 
 ```bash
-subq bench benchmarks/mmlu-pro-10.jsonl --answers benchmarks/answers/mmlu-pro-10.robust-latest.jsonl
+subq bench benchmarks/mmlu-pro-10.jsonl --answers benchmarks/answers/mmlu-pro-10.robust-final.jsonl
 ```
 
 | Answers file | What it is | MMLU-Pro | Decisions |
 |---|---|---|---|
 | `robust-latest` | SUB-Q6.4-Robust, identity and router of commit `4c33b55`, Max, two messages of five, a score asked per option | 8/10 | - |
+| `robust-final` | SUB-Q6.4-Robust, identity and router of the commit that added this row, Max; question 4890 alone, then four and five questions with a score asked per option, in one window | 9/10 | - |
 | `robust-earlier`, `robust` | SUB-Q6.4-Robust earlier the same day, two messages of five | 6/10 | 10/10 |
 | `bare-engine` | SubQ Savant 1.4 without a harness identity, in another client | 7/10 | 10/10 |
 | `gemini-4-carbon` | Gemini 4 Carbon, High, in its own agent | 8/10 | 10/10 |

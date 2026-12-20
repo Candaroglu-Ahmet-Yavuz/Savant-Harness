@@ -91,6 +91,20 @@ One run, two messages of five questions, each asking for a score per option.
 - Found afterwards: none of the thinking-method cards had been attached to these questions, because their trigger words do not occur in exam questions, and one group without code was given the code method. Both are fixed and not yet measured.
 - The earlier runs did not ask for scores. One run of ten questions is very small.
 
+## All ten again, after the passage and exam instructions (December 20, 2026)
+
+One run, one window, Max: question 4890 alone, then the other nine in two messages.
+
+| Who | Correct of 10 |
+|---|---|
+| Bare engine, another client | 7 |
+| Gemini 4 Carbon (High) | 8 |
+| **SUB-Q6.4-Robust** | **9** |
+
+- The nine other questions were all right; 4890 was answered G, against a key we believe is wrong.
+- The instructions added that evening (how passage and exam questions are built, purpose and opposing views, unpacking each option, a written rule test) came from studying 4890 and 1561. They show those cases handled, not general gain. Before them the evidence question 1561 was right in some runs and wrong in others.
+- One run of ten questions is very small: one question is 10%.
+
 ## What changed after these
 
 The first fixes stated field facts (a rule of evidence, a gas law, a feeding choice). That teaches answers, not a way of working, so they were replaced by one general method: find what decides the question, name the principle and its conditions, check that they hold, state open assumptions, separate close options by one fact. **The results under Solved were obtained with the field-specific wording.** Later, four short field notes were put back into the identity at the project owner's request, next to the general method.

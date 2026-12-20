@@ -254,6 +254,7 @@
    "what": "Tests two opposing interpretations or arguments against the same evidence to see which survives scrutiny.",
    "use_when": "Competing theories, debatable claims, trade-offs, or strong arguments exist on both sides.",
    "steps": [
+    "For a word that names a change, name the old order it turned against: that opposition is the first pair to test.",
     "State the strongest version of each side.",
     "Pinpoint the exact premise where they disagree.",
     "Test that premise against evidence or logic; keep surviving points."
@@ -271,7 +272,18 @@
     "karşı tez",
     "iki taraf",
     "artı eksi",
-    "tartışma"
+    "tartışma",
+    "reform",
+    "reformers",
+    "reformation",
+    "renaissance",
+    "revolution",
+    "restoration",
+    "enlightenment",
+    "counter-revolution",
+    "rönesans",
+    "devrim",
+    "islahat"
    ]
   },
   {
