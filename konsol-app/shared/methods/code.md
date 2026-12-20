@@ -1,32 +1,42 @@
 ---
 name: code
-title: Programming (HumanEval, LiveBench coding, LiveCodeBench)
-strong: humaneval, livecodebench, function signature, python, implement, kod
-weak: code, algorithm, def
+title: Programming (HumanEval, LiveBench coding, LiveCodeBench, long specifications)
+strong: humaneval, livecodebench, function signature, python, implement, kod, write `, hidden tests
+weak: code, algorithm, def, parse, rules, return
 ---
 
-# Programming (HumanEval, LiveBench coding, LiveCodeBench)
+# Programming (HumanEval, LiveBench coding, LiveCodeBench, long specifications)
 
 ## When
-Writing or fixing a program against a specification.
+Writing or fixing a program against a specification, above all a long one with many small rules.
 
 ## Procedure
 1. Restate the signature, the examples and the limits.
-2. List edge cases: empty, one item, ties, negatives, very large.
-3. Choose the simplest approach that meets the limits.
-4. Write it, then trace one ordinary example line by line.
-5. Run it when a sandbox is available.
+2. Number every rule of the statement, one per line: ordering, defaults, tie-breaks, error cases, exact output type and format. Read the statement again and add every rule you missed.
+3. Fix the order of operations first. In these tasks the order is itself a rule (resolve before or after merging, normalise before comparing, apply in input order or sorted order).
+4. Write one small step per rule, with the simplest approach that meets the limits. Do not invent behaviour the statement does not give.
+5. Trace every numbered rule on its smallest example by hand, then the boundaries: empty, one item, ties, repeated items, negatives, very large, last line without a newline.
+6. Run it when a sandbox is available.
+
+## How the common families fail
+- Layered or inherited configuration with substitution: build the raw structure first, then resolve. Resolve each value once with a visited set so a cycle raises instead of looping. Decide what an escape or an unknown name does before coding it. Keep the order of sections and keys unless the statement sorts them.
+- Applying a patch or an edit script to text: parse the header by counting the lines that follow, then check the count. Check each context and removed line against the original before you change anything. Track the line offset between hunks. Keep the line endings and the "final newline present or not" state as separate facts. An empty-range hunk inserts after the named line.
+- Matching names against ordered pattern rules (ignore files, routing tables, firewall lists): translate a pattern token by token, never by blind string replacement. Settle anchoring, trailing separators, a single star against a double star, and negation before coding. Rules are evaluated in order and the last match decides. A name below an excluded directory stays excluded.
+- Unification and solving equations: keep a substitution, apply it until nothing changes, run an occurs check, process a work list until it is empty, and return the failure value at the first conflict. Return the substitution in the form the statement shows.
+- Money, fees and shares in integers: do exactly the stated rounding (floor, half up, toward zero), on the stated base, in the stated order. A stable tie-break must be explicit. Check that the total before equals the total after plus fees.
+- Reassembling a whole from overlapping pieces or searching over choices: define the overlap as the statement does (longest, first, unique), search with backtracking and memory of failed states, and return the failure value when no complete answer exists.
 
 ## Traps
 - Changing the input when not asked.
-- Output in the wrong type or format.
+- Output in the wrong type or format (tuple against list, None against an error, order of keys).
+- Handling the common case and never writing the line for a stated rule.
 - Recursion too deep for large input.
 
 ## Worked example
-Remove duplicates keeping order: seen = set(); return [x for x in items if not (x in seen or seen.add(x))]. Trace [2,1,2] gives [2,1].
+Remove duplicates keeping order: seen = set(); return [x for x in items if not (x in seen or seen.add(x))]. Trace [2,1,2] gives [2,1]. Rules: keep order (rule 1), keep the first occurrence (rule 2), an empty list gives an empty list (boundary).
 
 ## If you skip these steps
-Untraced code and unlisted edge cases fail the hidden tests although the examples pass.
+Untraced code and unlisted rules fail the hidden tests although the examples pass.
 
 ## Before answering
-Every listed edge case has a line that handles it.
+Every numbered rule and every listed edge case has a line that handles it, and the return type is the one the statement names.

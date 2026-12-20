@@ -22,6 +22,8 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 /// The agent these methods belong to.
 pub const METHOD_AGENT: &str = "SUB-Q6.4-Robust";
+/// Agents that share the method files and thinking cards.
+pub const METHOD_AGENTS: [&str; 3] = [METHOD_AGENT, "SUB-Q6.4-Zenith", "SUB-Q6.4-Savant"];
 const MAX_METHOD_BYTES: usize = 20_000;
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -104,7 +106,7 @@ pub fn notes_for(model: &str, message: &str) -> Option<String> {
 }
 
 fn notes_from(dir: Option<&Path>, model: &str, message: &str) -> Option<String> {
-    if model != METHOD_AGENT {
+    if !METHOD_AGENTS.contains(&model) {
         return select(message);
     }
     let lower = message.to_lowercase();
@@ -240,8 +242,9 @@ mod tests {
         let ask = "Solve this AIME problem.";
         let own = super::notes_from(Some(&dir), super::METHOD_AGENT, ask).unwrap();
         assert!(own.starts_with("## Method for this message") && own.contains("0 to 999"), "{own}");
-        // Other agents keep the short notes of the system map.
-        assert!(super::notes_from(Some(&dir), "SUB-Q6.4-Zenith", ask).unwrap().starts_with("## For this message"));
+        // The 6.4 Zenith and Savant share the method; other agents keep the short notes of the system map.
+        assert!(super::notes_from(Some(&dir), "SUB-Q6.4-Zenith", ask).unwrap().starts_with("## Method for this message"));
+        assert!(super::notes_from(Some(&dir), "SUB-Q6.3-Zenith", ask).unwrap().starts_with("## For this message"));
         super::save(&dir, "aime", "---\ntitle: Mine\nstrong: aime\n---\nMy own way.").unwrap();
         assert!(super::notes_from(Some(&dir), super::METHOD_AGENT, ask).unwrap().contains("My own way."));
         super::reset(&dir, "aime").unwrap();
@@ -327,6 +330,9 @@ mod thinking_cards {
         assert_eq!(many.matches("\nSteps: ").count(), 2);
         let notes = notes_from(None, METHOD_AGENT, "Find the root cause of this failure.").unwrap();
         assert!(notes.contains("Abduction:"));
-        assert!(!notes_from(None, "SUB-Q6.4-Zenith", "Find the root cause of this failure.").unwrap_or_default().contains("Thinking method"));
+        for agent in ["SUB-Q6.4-Zenith", "SUB-Q6.4-Savant"] {
+            assert!(notes_from(None, agent, "Find the root cause of this failure.").unwrap().contains("Abduction:"), "{agent}");
+        }
+        assert!(!notes_from(None, "SUB-Q6.3-Zenith", "Find the root cause of this failure.").unwrap_or_default().contains("Thinking method"));
     }
 }
