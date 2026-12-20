@@ -1,8 +1,22 @@
 # Savant-Harness
 
-A long-context desktop and terminal workspace for working with specialist profiles on SubQ Savant 1.4.
+**Contextmaxxing on SubQ Savant 1.4:** a desktop app (Tauri) and a Rust CLI (`subq`) that wrap one 4M-token engine with specialist profiles, a coach, routed method notes and a sandboxed code-check loop. `#BuiltWithSavant`
 
 <p align="center"><img src="docs/screenshots/01-night-chat.jpg" alt="Savant-Harness desktop app in the Night theme: chat, sidebar, model picker and the Context panel" width="100%"></p>
+
+## What we develop, and what we measured
+
+We develop contextmaxxing on one fixed engine: agent identities, a coach that names the usual slip of a task, gated scoring of answer options, fourteen thinking methods attached only when a message calls for them, and a run-and-check loop for code.
+
+| Test | Savant-Harness | Compared with |
+|---|---|---|
+| Facts hidden in documents of about 100 thousand to 3 million tokens | **100%** (10 of 10 at all five sizes) | no other model measured |
+| Python coding, sets 1 and 2, SUB-Q6.1-Savant | **95%** (38 of 40) | Muse Wonder 1.0: 85% |
+| Python coding, set 3, SUB-Q6.4-Zenith | **100%** (20 of 20) | Gemini 4 Carbon: not run on this set |
+| MMLU-Pro subset, 10 questions, SUB-Q6.4-Robust | **80%** (8 of 10) | same engine without a harness: 70%; Gemini 4 Carbon: 80% |
+| Five hard questions asked again, SUB-Q6.4-Robust | **80%** (4 of 5) | same engine without a harness: 20%, 0%, 0% |
+
+These are our strongest rows. Read the conditions with the numbers: in the coding sets our agents ran at effort Max and the compared models at High, and some compared models scored higher than our agents (on sets 1 and 2 Gemini 4 Carbon solved 40 of 40 and Claude Opus 5.5 39 of 40). Five of the ten MMLU-Pro questions, and all of the five hard ones, were studied before the retest, so those rows show mistakes corrected more than general gain. All questions, conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
 
 ## What it is
 
@@ -17,20 +31,6 @@ The 24 profiles in this repository are harness profiles running on one real engi
 ![Conscious agents (Vertex, Zenith, Robust, Savant) over a subconscious engine (SubQuadratic)](docs/images/conscious-subconscious.jpg)
 
 Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a picture, not a claim about consciousness). What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
-
-### What we develop, and what we measured
-
-We develop contextmaxxing on one fixed engine: agent identities, a coach that names the usual slip of a task, gated scoring of answer options, fourteen thinking methods attached only when a message calls for them, and a run-and-check loop for code.
-
-| Test | Savant-Harness | Compared with |
-|---|---|---|
-| Facts hidden in documents of about 100 thousand to 3 million tokens | **100%** (10 of 10 at all five sizes) | no other model measured |
-| Python coding, sets 1 and 2, SUB-Q6.1-Savant | **95%** (38 of 40) | Muse Wonder 1.0: 85% |
-| Python coding, set 3, SUB-Q6.4-Zenith | **100%** (20 of 20) | Gemini 4 Carbon: not run on this set |
-| MMLU-Pro subset, 10 questions, SUB-Q6.4-Robust | **80%** (8 of 10) | same engine without a harness: 70%; Gemini 4 Carbon: 80% |
-| Five hard questions asked again, SUB-Q6.4-Robust | **80%** (4 of 5) | same engine without a harness: 20%, 0%, 0% |
-
-These are our strongest rows. Read the conditions with the numbers: in the coding sets our agents ran at effort Max and the compared models at High, and some compared models scored higher than our agents. Five of the ten MMLU-Pro questions, and all of the five hard ones, were studied before the retest, so those rows show mistakes corrected more than general gain. All questions, conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
 
 ## Why long context
 
@@ -193,11 +193,11 @@ The three Zenith agents can consult SubQ's Snap decision models on judgment ques
 
 | Layer | Responsibility | Status |
 |---|---|---|
-| Task Router | Classify the task; select discipline and profile. | Planned |
+| Task Router | Classify the task; select discipline and profile. | Partial: method files, field notes and thinking cards are chosen from the words and form of a message; the profile is chosen by hand |
 | Runner | Run one request for one agent. | Stub in `harness-core`; the app and CLI call the engine directly |
 | Shared State | Store file findings, errors, decisions, KPI/OKR targets and test results. | Planned |
 | Terminal Executor | Run approved commands and code changes. | Partial: `subq` `/do` runs approval-gated tools in the project folder; an isolated sandbox is planned |
-| Verification Engine | Verify the solution with real terminal output and independent tests. | Planned |
+| Verification Engine | Verify the solution with real terminal output and independent tests. | Partial: the check loop (`/verify`, Check button) runs Python in a sandbox against added checks |
 | Optimization Engine | Improve routing rules from KPI, OKR and benchmark feedback. | Planned |
 
 ## Desktop app
@@ -293,10 +293,10 @@ export SUBQ_API_KEY=...
 ## Honest limits
 
 - The 24 profiles are harness profiles on one engine. They are not 24 trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
-- A reply cut off at the output limit is not flagged yet.
+- A reply cut off at the output limit is flagged by `subq`, not yet by the desktop app.
 - Files and photos selected in the desktop app are not uploaded. They are shown locally only.
 - Persistent chat history across restarts is not implemented.
-- `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The independent Verification Engine and Optimization Engine are planned.
+- `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The check loop covers Python only; the Optimization Engine is planned.
 - The `subq memory` commands, agent training/teacher loop, and account sign-in are planned.
 - Agents are currently slots with identity and a system prompt, not trained models.
 - The engine window is 4M tokens; maximum output is 128K tokens.
