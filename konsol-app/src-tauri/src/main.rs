@@ -129,6 +129,22 @@ fn open_folder(path: String) -> Result<String, String> {
     Ok(open_root(&path)?.display().to_string())
 }
 
+/// Work only: answer a coding task through the run-and-check loop.
+#[tauri::command]
+async fn verify_task(model: String, effort: Effort, system: String, task: String) -> Result<engine::ChatReply, String> {
+    if !catalog::profiles(Area::Work).iter().any(|profile| profile.id == model) {
+        return Err(format!("Unknown Work agent: {model}"));
+    }
+    let effort_api = match effort {
+        Effort::Light => "low",
+        Effort::Medium => "high",
+        Effort::High => "max",
+    };
+    tauri::async_runtime::spawn_blocking(move || engine::verify(effort_api, &system, &task))
+        .await
+        .map_err(|_| "The check was interrupted.".to_string())?
+}
+
 #[tauri::command]
 async fn snap_decide(model: String, payload: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || engine::decide(&model, &payload))
@@ -148,6 +164,7 @@ fn main() {
             send_chat,
             send_chat_stream,
             open_folder,
+            verify_task,
             snap_decide
         ])
         .run(tauri::generate_context!())

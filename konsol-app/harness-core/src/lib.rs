@@ -3,6 +3,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayerState {
     Unimplemented,
+    Ready,
 }
 
 pub struct MockRequest<'a> {

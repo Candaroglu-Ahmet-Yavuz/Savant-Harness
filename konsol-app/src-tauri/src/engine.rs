@@ -67,16 +67,7 @@ const MAX_TOOL_ROUNDS: usize = 8;
 fn run_read_tool(root: &std::path::Path, call: &ToolCall) -> (String, String) {
     let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
     let path = args["path"].as_str().unwrap_or(".");
-    let result = match call.name.as_str() {
-        "list_dir" => harness_core::files::list_shown(root, path),
-        "read_file" => harness_core::files::read_shown(root, path),
-        _ => Err("Only list_dir and read_file exist here.".to_string()),
-    };
-    let what = if call.name == "list_dir" { "listed" } else { "read" };
-    match result {
-        Ok(out) => (format!("{what} {path}"), out),
-        Err(e) => (format!("refused {path}"), format!("ERROR: {e}")),
-    }
+    harness_core::files::run_read_tool(root, &call.name, path, args["from_line"].as_u64().unwrap_or(1) as usize)
 }
 
 pub fn masked_key(key: &str) -> String {
@@ -448,6 +439,11 @@ fn read_events(
                 add(&mut calls[index].name, &part["function"]["name"]);
                 add(&mut calls[index].args, &part["function"]["arguments"]);
             }
+            if event["choices"][0]["finish_reason"] == "length" {
+                let note = "\n\n[Cut off: the reply reached the length limit.]";
+                text.push_str(note);
+                on_delta(note);
+            }
             if let Some(piece) = event["choices"][0]["delta"]["content"].as_str() {
                 if !piece.is_empty() {
                     text.push_str(piece);
@@ -646,6 +642,23 @@ pub fn send_chat(
     })
 }
 
+/// Write code for `task`, run it in the sandbox and fix it until the checks
+/// pass (Python). The text says whether it was verified.
+pub fn verify(effort_api: &str, system: &str, task: &str) -> Result<ChatReply, String> {
+    let started = Instant::now();
+    let mut total = ChatUsage::default();
+    let outcome = harness_core::verify::solve(task, 3, &mut |turns| {
+        let messages: Vec<ChatMessage> = turns.iter().map(|(role, content)| ChatMessage { role: (*role).to_string(), content: content.clone() }).collect();
+        let reply = send_chat_stream(effort_api, system, &messages, 0, None, &mut |_| {})?;
+        total.prompt += reply.usage.prompt;
+        total.completion += reply.usage.completion;
+        total.cached += reply.usage.cached;
+        total.reasoning += reply.usage.reasoning;
+        Ok(reply.text)
+    })?;
+    Ok(ChatReply { text: harness_core::verify::describe(&outcome), usage: total, ms: started.elapsed().as_millis() as u64, files: Vec::new() })
+}
+
 /// Unknown roles are sent as the user's; a system turn must stay one.
 fn wire_role(role: &str) -> &'static str {
     match role {
@@ -722,6 +735,16 @@ data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arg
         println!("files: {:?}\nanswer: {}", reply.files, reply.text);
         assert!(reply.files.iter().any(|f| f.contains("plan.txt")), "{:?}", reply.files);
         assert!(reply.text.contains("KEHRIBAR-42"), "{}", reply.text);
+    }
+
+    /// The Check button's path against the real engine.
+    #[test]
+    #[ignore]
+    fn live_check_runs_the_code() {
+        let task = "Write slug(text): lowercase it, turn every run of characters other than a-z and 0-9 into one '-', and strip '-' from both ends.";
+        let reply = super::verify("low", "You write Python.", task).unwrap();
+        println!("{}", reply.text);
+        assert!(reply.text.contains("def slug") && reply.text.contains("Checked:"), "{}", reply.text);
     }
 
     #[test]

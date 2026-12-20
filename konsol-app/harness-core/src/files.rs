@@ -1,17 +1,17 @@
 //! Read-only file access shared by `subq` and the desktop app: everything stays
 //! inside one folder the user chose, and secret-looking files are refused.
 
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_READ_BYTES: usize = 60_000;
+pub const MAX_READ_BYTES: usize = 200_000;
 
 /// The two tools a model may be given for reading, as OpenAI-style JSON.
 pub const READ_TOOLS: &str = r#"[
  {"type":"function","function":{"name":"list_dir","description":"List files in a folder of the open folder.",
   "parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative path; . is the open folder."}},"required":["path"]}}},
- {"type":"function","function":{"name":"read_file","description":"Read a text file of the open folder (max ~60 KB).",
-  "parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative path."}},"required":["path"]}}}
+ {"type":"function","function":{"name":"read_file","description":"Read a text file of the open folder, up to ~200 KB at a time. A cut answer says which line to continue from.",
+  "parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative path."},"from_line":{"type":"integer","description":"First line to read; 1 or omitted starts at the top."}},"required":["path"]}}}
 ]"#;
 
 /// Check a folder the user typed. The whole disk, the home folder and the places
@@ -43,19 +43,33 @@ pub fn open_root(input: &str, home: &Path) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+/// Run one reading tool a model asked for: (what to show the user, what the model gets).
+pub fn run_read_tool(root: &Path, name: &str, path: &str, from_line: usize) -> (String, String) {
+    let result = match name {
+        "list_dir" => list_shown(root, path),
+        "read_file" => read_shown(root, path, from_line),
+        _ => Err("Only list_dir and read_file exist here.".to_string()),
+    };
+    let what = if name == "list_dir" { "listed" } else { "read" };
+    match result {
+        Ok(out) => (format!("{what} {path}"), out),
+        Err(e) => (format!("refused {path}"), format!("ERROR: {e}")),
+    }
+}
+
 fn is_hidden(path: &Path) -> bool {
     path.components().any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')))
 }
 
 /// `read_file` for the desktop app, which asks for no approval: hidden files and
 /// folders stay closed too.
-pub fn read_shown(root: &Path, rel: &str) -> Result<String, String> {
+pub fn read_shown(root: &Path, rel: &str, from_line: usize) -> Result<String, String> {
     let resolved = confine(root, rel, true)?;
     let real_root = root.canonicalize().map_err(|e| format!("project folder: {e}"))?;
     if is_hidden(Path::new(rel)) || resolved.strip_prefix(&real_root).map_or(true, is_hidden) {
         return Err("hidden files are not opened".into());
     }
-    read_file(root, rel)
+    read_from(root, rel, from_line)
 }
 
 /// `list_dir` without hidden names, for the desktop app.
@@ -159,18 +173,41 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<String, String> {
 }
 
 pub fn read_file(root: &Path, rel: &str) -> Result<String, String> {
+    read_from(root, rel, 1)
+}
+
+/// `read_file` starting at a given line, for files larger than one answer.
+pub fn read_from(root: &Path, rel: &str, from_line: usize) -> Result<String, String> {
     let p = confine(root, rel, true)?;
     // A pipe or device would block or never end.
     if !p.is_file() {
         return Err("not a regular file".into());
     }
-    let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    f.by_ref().take(MAX_READ_BYTES as u64 + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    let cut = buf.len() > MAX_READ_BYTES;
-    buf.truncate(MAX_READ_BYTES);
-    let s = String::from_utf8(buf).map_err(|_| "not a UTF-8 text file".to_string())?;
-    Ok(if cut { format!("{s}\n[truncated]") } else { s })
+    let mut reader = std::io::BufReader::new(std::fs::File::open(&p).map_err(|e| e.to_string())?);
+    let (mut out, mut line, mut number) = (String::new(), Vec::new(), 0usize);
+    loop {
+        line.clear();
+        // One line at a time, and never more of it than an answer can hold.
+        let got = (&mut reader).take(MAX_READ_BYTES as u64 + 1).read_until(b'\n', &mut line).map_err(|e| e.to_string())?;
+        if got == 0 {
+            break;
+        }
+        number += 1;
+        if number < from_line.max(1) {
+            continue;
+        }
+        let text = std::str::from_utf8(&line).map_err(|_| "not a UTF-8 text file".to_string());
+        if out.len() + line.len() > MAX_READ_BYTES {
+            if out.is_empty() {
+                out = String::from_utf8_lossy(&line[..MAX_READ_BYTES]).into_owned();
+                number += 1;
+            }
+            out.push_str(&format!("\n[truncated: continue with from_line {number}]"));
+            break;
+        }
+        out.push_str(text?);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -207,14 +244,25 @@ mod tests {
         let root = home.join("app");
         for name in [".netrc", ".npmrc", "auth.json", "vault.kdbx", "id_ecdsa", "tokens.json"] {
             std::fs::write(root.join(name), "K").unwrap();
-            assert!(read_shown(&root, name).is_err(), "{name} was read");
+            assert!(read_shown(&root, name, 1).is_err(), "{name} was read");
         }
         std::fs::write(root.join("ok.txt"), "hi").unwrap();
         std::os::unix::fs::symlink("/etc", root.join("out")).unwrap();
         assert!(std::process::Command::new("mkfifo").arg(root.join("pipe")).status().unwrap().success());
-        assert!(read_shown(&root, "pipe").is_err());
-        assert_eq!(read_shown(&root, "ok.txt").unwrap(), "hi");
+        assert!(read_shown(&root, "pipe", 1).is_err());
+        assert_eq!(read_shown(&root, "ok.txt", 1).unwrap(), "hi");
         assert_eq!(list_shown(&root, ".").unwrap(), "ok.txt");
+    }
+
+    #[test]
+    fn a_large_file_is_read_in_parts() {
+        let d = tmp("parts");
+        let text: String = (1..=30_000).map(|n| format!("line {n:05}\n")).collect();
+        std::fs::write(d.join("big.txt"), &text).unwrap();
+        let first = read_file(&d, "big.txt").unwrap();
+        let next: usize = first.rsplit_once("from_line ").unwrap().1.trim_end_matches(']').parse().unwrap();
+        assert!(first.starts_with("line 00001\n") && first.contains(&format!("line {:05}", next - 1)));
+        assert!(read_from(&d, "big.txt", next).unwrap().starts_with(&format!("line {next:05}\n")));
     }
 
     #[test]

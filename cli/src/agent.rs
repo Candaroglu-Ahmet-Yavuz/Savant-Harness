@@ -75,22 +75,27 @@ fn tools_schema() -> Value {
     ])
 }
 
-fn system_prompt(root: &Path) -> String {
+fn system_prompt(root: &Path, persona: &str) -> String {
+    let who = if persona.is_empty() {
+        format!("You are SubQ Savant 1.4 working inside the Savant-Harness CLI as a careful engineer.\n\n{}", crate::api::WORK_DISCIPLINE)
+    } else {
+        format!("{persona}\n\nThis is an approved /do task inside the Savant-Harness CLI: work as a careful engineer.")
+    };
     format!(
-        "You are SubQ Savant 1.4 working inside the Savant-Harness CLI as a careful engineer. \
+        "{who}\n\n\
 Project folder: {}. You may use the tools list_dir, read_file, write_file and run_command. \
 Every write and every command is shown to the user for approval, so keep each step small and explain nothing twice. \
 Never read or print secrets (API keys, tokens, .env files). Never try to leave the project folder. \
-When the task is done, reply with a short plain summary of what you did and what the user should check.\n\n{}",
-        root.display(),
-        crate::api::WORK_DISCIPLINE
+When the task is done, reply with a short plain summary of what you did and what the user should check.",
+        root.display()
     )
 }
 
 impl AgentSession {
-    pub fn new(root: PathBuf, task: &str) -> Self {
+    /// `persona` is the selected agent's prompt; empty means no agent.
+    pub fn new(root: PathBuf, task: &str, persona: &str) -> Self {
         let messages = vec![
-            json!({"role":"system","content":system_prompt(&root)}),
+            json!({"role":"system","content":system_prompt(&root, persona)}),
             json!({"role":"user","content":task}),
         ];
         AgentSession {
@@ -306,6 +311,14 @@ fn tool_run_command(root: &Path, cmd: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn do_runs_as_the_selected_agent() {
+        let agent = crate::profiles("work").into_iter().find(|p| p.id == "SUB-Q6.4-Zenith").unwrap();
+        let prompt = super::system_prompt(std::path::Path::new("/tmp/x"), &crate::api::profile_system_prompt(&agent));
+        assert!(prompt.starts_with("You are SUB-Q6.4-Zenith"), "{prompt}");
+        assert!(prompt.contains("approved /do task") && prompt.contains("list_dir") && prompt.contains("- BROW:"));
+        assert!(!prompt.contains("You are SubQ Savant 1.4 working"));
+    }
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
@@ -384,7 +397,7 @@ mod tests {
     #[test]
     fn denied_call_is_reported_to_the_model() {
         let d = tmp("deny");
-        let mut s = AgentSession::new(d, "task");
+        let mut s = AgentSession::new(d, "task", "");
         s.queue.push(call("run_command", json!({"command":"touch should_not_exist"})));
         s.resolve(false);
         assert!(!s.root.join("should_not_exist").exists());

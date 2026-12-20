@@ -25,8 +25,10 @@ use crate::{agent_info, Profile};
 
 pub const DEFAULT_API_BASE: &str = "https://api.subq.ai";
 pub const ENGINE_MODEL: &str = "subq-savant-1.4";
-pub const DEFAULT_MAX_TOKENS: u32 = 32_768;
-const CURL_MAX_TIME_SECS: &str = "120";
+pub const DEFAULT_MAX_TOKENS: u32 = 65_536;
+/// Added to a reply the engine stopped at the length limit.
+pub const CUT_OFF: &str = "[Cut off: the reply reached the length limit.]";
+const CURL_MAX_TIME_SECS: &str = "600";
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -60,6 +62,66 @@ pub struct ChatMessage {
     pub content: String,
     /// The agent that wrote an assistant reply; never sent to the engine.
     pub agent: Option<String>,
+}
+
+/// Rounds of reading before the model has to answer.
+const MAX_READ_ROUNDS: usize = 8;
+
+/// One chat turn in which the model may list and read `root` (never write).
+/// Returns the answer and what was read.
+pub fn chat_reading_folder(
+    api_key: &str,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    user_text: &str,
+    reasoning_effort: &str,
+    root: &std::path::Path,
+) -> Result<(ChatCompletionResult, Vec<String>), String> {
+    use serde_json::{json, Value};
+    let mut messages = vec![json!({"role": "system", "content": system_prompt})];
+    messages.extend(history.iter().map(|m| json!({"role": m.role, "content": m.content})));
+    messages.push(json!({"role": "user", "content": user_text}));
+    let tools: Value = serde_json::from_str(harness_core::files::READ_TOOLS).map_err(|e| e.to_string())?;
+    let mut usage = LiveUsage { prompt_tokens: 0, cached_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, total_tokens: 0 };
+    let (mut answer, mut reads) = (String::new(), Vec::new());
+    for round in 0..=MAX_READ_ROUNDS {
+        let mut body = json!({"model": ENGINE_MODEL, "messages": messages, "reasoning_effort": reasoning_effort, "max_tokens": DEFAULT_MAX_TOKENS});
+        // The last round has no tools, so it must answer.
+        if round < MAX_READ_ROUNDS {
+            body["tools"] = tools.clone();
+        }
+        let v = chat_raw(api_key, &body)?;
+        let u = &v["usage"];
+        let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        usage.prompt_tokens += n(&u["prompt_tokens"]);
+        usage.completion_tokens += n(&u["completion_tokens"]);
+        usage.cached_tokens += n(&u["prompt_tokens_details"]["cached_tokens"]);
+        usage.reasoning_tokens += n(&u["completion_tokens_details"]["reasoning_tokens"]);
+        usage.total_tokens += n(&u["total_tokens"]);
+        let msg = &v["choices"][0]["message"];
+        let text = msg["content"].as_str().unwrap_or("").trim();
+        if !text.is_empty() {
+            if !answer.is_empty() {
+                answer.push_str("\n\n");
+            }
+            answer.push_str(text);
+        }
+        let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
+        if calls.is_empty() || round == MAX_READ_ROUNDS {
+            break;
+        }
+        messages.push(json!({"role": "assistant", "content": msg["content"], "tool_calls": calls}));
+        for call in &calls {
+            let args: Value = serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}")).unwrap_or_default();
+            let (label, output) = harness_core::files::run_read_tool(root, call["function"]["name"].as_str().unwrap_or(""), args["path"].as_str().unwrap_or("."), args["from_line"].as_u64().unwrap_or(1) as usize);
+            reads.push(label);
+            messages.push(json!({"role": "tool", "tool_call_id": call["id"], "content": output}));
+        }
+    }
+    if answer.is_empty() {
+        return Err("The engine read the folder but gave no answer. Ask again.".to_string());
+    }
+    Ok((ChatCompletionResult { content: answer, usage }, reads))
 }
 
 /// After a switch the model tends to keep the name it reads in earlier replies,
@@ -347,7 +409,7 @@ fn run_curl(
         let msg = match code {
             6 => "Network error: could not resolve host (check internet connection).".to_string(),
             7 => "Network error: failed to connect to api.subq.ai.".to_string(),
-            28 => "Request timed out after 120 seconds.".to_string(),
+            28 => "Request timed out after 600 seconds.".to_string(),
             _ => {
                 let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 if err.is_empty() {
@@ -517,8 +579,15 @@ pub fn chat_completion_with_max_tokens(
         .and_then(|c| c.get("message"))
         .and_then(|m| m.get("content"))
         .and_then(|s| s.as_str())
-        .ok_or_else(|| "SubQ API response missing choices[0].message.content.".to_string())?
+        .ok_or_else(|| {
+            if v["choices"][0]["finish_reason"] == "length" {
+                "The reply reached the length limit before any answer; use a lower effort or a narrower task.".to_string()
+            } else {
+                "SubQ API response missing choices[0].message.content.".to_string()
+            }
+        })?
         .to_string();
+    let content = if v["choices"][0]["finish_reason"] == "length" { format!("{content}\n\n{CUT_OFF}") } else { content };
 
     let usage_obj = v.get("usage");
     let prompt_tokens = usage_obj

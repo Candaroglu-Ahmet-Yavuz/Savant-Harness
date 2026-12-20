@@ -6,7 +6,7 @@ use std::os::fd::AsRawFd;
 
 use crate::{
     agent, agent_info, api, complete_input, crew, effort_label, format_cost, load_pricing, log_usage,
-    profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, models, Pricing,
+    profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, find_profile, models, Pricing,
     Profile, SessionTotals, EXIT_OK,
 };
 
@@ -137,7 +137,7 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 17] = [
+pub const TUI_COMMANDS: [CmdSpec; 19] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
@@ -145,6 +145,8 @@ pub const TUI_COMMANDS: [CmdSpec; 17] = [
     CmdSpec { name: "/models-live", desc: "Query GET /v1/models for live account models" },
     CmdSpec { name: "/crew", desc: "List live herdr terminals via `hc ls`" },
     CmdSpec { name: "/peek", desc: "Read last 40 lines of a terminal: /peek <t>" },
+    CmdSpec { name: "/folder", desc: "Let Work agents read a folder: /folder <path> | off" },
+    CmdSpec { name: "/verify", desc: "Write code, run it in a sandbox, fix until the checks pass: /verify <task>" },
     CmdSpec { name: "/do", desc: "SubQ works in this folder (asks [y/N] before writes/commands): /do <task>" },
     CmdSpec { name: "/ask", desc: "Send to a terminal (with [y/N] confirm): /ask <t> <msg>" },
     CmdSpec { name: "/howto", desc: "Guide: /howto terminals" },
@@ -268,6 +270,8 @@ struct TuiApp {
     pending_ask: Option<(String, String)>,
     agent: Option<agent::AgentSession>,
     agent_pending: Option<agent::PendingCall>,
+    /// Kept for this run only: the folder Work agents may read.
+    folder: Option<std::path::PathBuf>,
 }
 
 impl TuiApp {
@@ -302,6 +306,7 @@ impl TuiApp {
             pending_ask: None,
             agent: None,
             agent_pending: None,
+            folder: None,
         };
         app.push_welcome();
         app
@@ -474,7 +479,9 @@ impl TuiApp {
             return;
         };
         self.push(LineStyle::Dim, format!("Project folder: {}", root.display()));
-        self.agent = Some(agent::AgentSession::new(root, task));
+        // /do works as the selected Work agent; a Chat router has no tools.
+        let persona = find_profile("work", &self.active.id).map(|p| api::profile_system_prompt(&p)).unwrap_or_default();
+        self.agent = Some(agent::AgentSession::new(root, task, &persona));
         self.agent_drive();
     }
 
@@ -673,6 +680,33 @@ impl TuiApp {
         }
     }
 
+    fn cmd_verify(&mut self, task: &str) {
+        let Some((key, _)) = api::resolve_api_key() else {
+            self.push(LineStyle::Dim, "Not connected. Run /connect first.");
+            self.push_blank();
+            return;
+        };
+        self.push(LineStyle::User, format!("› /verify {task}"));
+        let at = self.lines.len();
+        self.push(LineStyle::Dim, "Writing, running and checking…");
+        let (cols, rows) = term_size();
+        self.render(cols, rows);
+        let persona = find_profile("work", &self.active.id).map(|p| api::profile_system_prompt(&p)).unwrap_or_default();
+        let result = crate::bench::solve_task(&key, &persona, self.eff_api, 3, task);
+        self.lines.truncate(at);
+        match result {
+            Ok((outcome, spent)) => {
+                for line in crate::bench::describe(&outcome).lines() {
+                    self.push(LineStyle::Bold, line.to_string());
+                }
+                self.push(LineStyle::Dim, format!("{} engine calls · {} tok", spent.calls, spent.tokens));
+            }
+            Err(e) => self.push(LineStyle::Bold, format!("error: {e}")),
+        }
+        self.push_blank();
+        self.scroll_offset = 0;
+    }
+
     fn run_prompt(&mut self, text: &str) {
         self.push(LineStyle::User, format!("› {text}"));
         let live = crate::engine_live();
@@ -688,6 +722,9 @@ impl TuiApp {
         let history = self.chat_history.clone();
         let pricing = self.pricing;
         let (label, effort, context) = (self.eff_label, self.eff_api, self.totals.context_tokens);
+        let folder = self.folder.clone();
+        // Chat routers can be picked with /use; everything else is a Work agent.
+        let area = if find_profile("work", &active.id).is_some() { "work" } else { "chat" };
         let mut written = false;
         let mut drawn = std::time::Instant::now();
         let mut show = |piece: &str| {
@@ -704,7 +741,7 @@ impl TuiApp {
             }
         };
         let result = send_chat_or_mock(
-            "work",
+            area,
             &active,
             label,
             effort,
@@ -713,6 +750,7 @@ impl TuiApp {
             context,
             &pricing,
             Some(&mut show),
+            folder.as_deref(),
         );
         // The finished reply replaces what was streamed (or the waiting note).
         self.lines.truncate(at);
@@ -839,6 +877,15 @@ impl TuiApp {
             self.push_blank();
             return false;
         }
+        if text == "/verify" {
+            self.push(LineStyle::Dim, "Usage: /verify <task>  (Python; runs only inside a sandbox without network or your files)");
+            self.push_blank();
+            return false;
+        }
+        if let Some(task) = text.strip_prefix("/verify ") {
+            self.cmd_verify(task.trim());
+            return false;
+        }
         if let Some(task) = text.strip_prefix("/do ") {
             self.cmd_do(task.trim());
             return false;
@@ -887,8 +934,34 @@ impl TuiApp {
             self.open_picker();
             return false;
         }
+        if text == "/folder" || text.starts_with("/folder ") {
+            let arg = text.trim_start_matches("/folder").trim();
+            let note = match arg {
+                "" => match &self.folder {
+                    Some(f) => format!("Folder: {} (read only). /folder off closes it.", f.display()),
+                    None => "No folder is open. /folder <path> lets Work agents read one.".to_string(),
+                },
+                "off" => {
+                    self.folder = None;
+                    "Folder closed.".to_string()
+                }
+                path => match std::env::var_os("HOME").ok_or_else(|| "The home folder is unknown.".to_string())
+                    .and_then(|home| harness_core::files::open_root(path, std::path::Path::new(&home)))
+                {
+                    Ok(root) => {
+                        let shown = format!("Work agents can now read {} (not change it). What they read is sent to SubQ.", root.display());
+                        self.folder = Some(root);
+                        shown
+                    }
+                    Err(e) => e,
+                },
+            };
+            self.push(LineStyle::Dim, note);
+            self.push_blank();
+            return false;
+        }
         if let Some(arg) = text.strip_prefix("/use ") {
-            match resolve_work_model_arg(&self.work, arg).cloned() {
+            match resolve_work_model_arg(&self.work, arg).cloned().or_else(|| find_profile("chat", arg.trim())) {
                 Some(p) => {
                     self.select_model(p);
                 }

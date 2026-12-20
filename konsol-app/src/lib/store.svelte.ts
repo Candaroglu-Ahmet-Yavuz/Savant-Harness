@@ -4,7 +4,7 @@ import {
   fetchAppInfo,
   fetchEngineStatus,
   fetchProfiles,
-  sendChat,
+  sendChat, verifyTask,
   sendMockPrompt,
   snapDecide,
   type EngineStatus,
@@ -321,6 +321,8 @@ export const consoleState = $state({
   sidebarOpen: true,
   // Kept for this run only: the folder Work agents may read.
   workFolder: null as string | null,
+  // Work: answer through the run-and-check loop.
+  workCheck: false,
   sidebarWidth: Number(localStorage.getItem("savant-harness-sbw")) || 220,
   traceWidth: Number(localStorage.getItem("savant-harness-tbw")) || 220,
   traceOpen: false,
@@ -751,8 +753,11 @@ async function deliver(input: {
       const system = snap
         ? `${systemPromptFor(area, modelId)}\n\n${snapGuide(snap)}`
         : systemPromptFor(area, modelId);
-      let live = await ask(system, liveMessages, show(""));
-      if (snap) {
+      const check = area === "work" && consoleState.workCheck;
+      let live = check
+        ? await verifyTask(modelId, effort, system, liveMessages[liveMessages.length - 1].content)
+        : await ask(system, liveMessages, show(""));
+      if (snap && !check) {
         live = await answerWithSnap({
           snap,
           first: live,

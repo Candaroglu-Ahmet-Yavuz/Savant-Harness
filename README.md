@@ -10,7 +10,7 @@ Savant-Harness is the product: a harness around a swappable engine. The current 
 
 The harness owns context management, profile selection, token and cost reporting, and the desktop and CLI surfaces. The model is the engine underneath.
 
-The 24 profiles in this repository are harness profiles running on one real engine. They are not 24 separately trained models. No benchmark results exist yet.
+The 24 profiles in this repository are harness profiles running on one real engine. They are not 24 separately trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
 
 ## Why long context
 
@@ -272,7 +272,7 @@ export SUBQ_API_KEY=...
 
 ## Honest limits
 
-- The 24 profiles are harness profiles on one engine. They are not 24 trained models. No benchmark results exist yet.
+- The 24 profiles are harness profiles on one engine. They are not 24 trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
 - A reply cut off at the output limit is not flagged yet.
 - Files and photos selected in the desktop app are not uploaded. They are shown locally only.
 - Persistent chat history across restarts is not implemented.

@@ -536,6 +536,7 @@
             </button>
             {#if isWork}
               <FolderPicker />
+              <button type="button" class="composer-chip check-trigger" class:on={consoleState.workCheck} aria-pressed={consoleState.workCheck} title="Run the code in a sandbox and fix it until the checks pass (Python)" onclick={() => (consoleState.workCheck = !consoleState.workCheck)}>Check</button>
             {/if}
           </div>
 

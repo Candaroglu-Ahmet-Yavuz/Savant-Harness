@@ -198,6 +198,19 @@ export async function sendChat(
   };
 }
 
+/** A coding task answered through the run-and-check loop (Work only). */
+export async function verifyTask(model: string, effort: Effort, system: string, task: string): Promise<ChatReply> {
+  const raw = (await invoke<RawRecord>("verify_task", { model, effort, system, task })) as RawRecord;
+  const usage = (raw.usage ?? {}) as RawRecord;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return {
+    text: asString(raw.text),
+    usage: { prompt: num(usage.prompt), completion: num(usage.completion), cached: num(usage.cached), reasoning: num(usage.reasoning) },
+    ms: num(raw.ms),
+    files: [],
+  };
+}
+
 /** Full path of a folder the user typed, or an error saying why it is refused. */
 export async function openFolder(path: string): Promise<string> {
   return invoke<string>("open_folder", { path });

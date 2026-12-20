@@ -1,7 +1,19 @@
+//! Run what the model wrote and only call it checked when the checks pass.
+//! Code runs in a bubblewrap sandbox: no network, no home folder, time and
+//! memory limits. Without a sandbox nothing is run.
+//!
+//! The checks come from the task itself (the solver's own, and a second set
+//! written without seeing the solution). Tests that score an answer must never
+//! be fed back through this loop.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::LayerState;
 
 pub fn status() -> LayerState {
-    LayerState::Unimplemented
+    LayerState::Ready
 }
 
 /// Check the mock label, not a model result or a terminal operation.
@@ -10,4 +22,349 @@ pub(crate) fn check_mock(response: String) -> Result<String, &'static str> {
         return Err("Mock reply tag is missing.");
     }
     Ok(response)
+}
+
+const SECONDS: u32 = 10;
+const SHOWN: usize = 1_500;
+
+#[derive(Debug, Clone)]
+pub struct Run {
+    pub passed: bool,
+    /// The end of what the program printed.
+    pub output: String,
+}
+
+fn scratch() -> Result<PathBuf, String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("harness-run-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let mut builder = std::fs::DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).map_err(|e| format!("Could not make a scratch folder: {e}"))?;
+    Ok(dir)
+}
+
+fn tail(text: &str) -> String {
+    let skip = text.chars().count().saturating_sub(SHOWN);
+    text.chars().skip(skip).collect()
+}
+
+fn in_sandbox(dir: &Path, script: &str) -> Result<Run, String> {
+    let shell = format!(
+        "prlimit --as=1000000000 --fsize=1000000 timeout -s KILL {SECONDS} python3 -B {script} >out 2>&1; echo $? >code"
+    );
+    let done = Command::new("bwrap")
+        .args(["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr"])
+        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"])
+        .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind"])
+        .arg(dir)
+        .args(["/work", "--chdir", "/work", "--clearenv", "--setenv", "PATH", "/usr/bin", "/usr/bin/sh", "-c", &shell])
+        .output()
+        .map_err(|_| "No sandbox (bubblewrap) on this computer, so the code was not run.".to_string())?;
+    let read = |name: &str| std::fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let code = read("code");
+    if code.is_empty() {
+        return Err(format!("The sandbox did not start: {}", tail(&String::from_utf8_lossy(&done.stderr))));
+    }
+    let mut output = tail(&read("out"));
+    if code.trim() == "137" {
+        output.push_str("\n[stopped: time limit]");
+    }
+    Ok(Run { passed: code.trim() == "0", output })
+}
+
+fn marker() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("harness-finished-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn with_scratch<T>(files: &[(&str, &str)], then: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    let dir = scratch()?;
+    let result = files
+        .iter()
+        .try_for_each(|(name, text)| std::fs::write(dir.join(name), text).map_err(|e| e.to_string()))
+        .and_then(|()| then(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// Run `solution` as a program; with `checks`, run them after it with its names
+/// imported. Passing means the run got to the end, not only that it exited 0.
+pub fn run_python(solution: &str, checks: Option<&str>) -> Result<Run, String> {
+    let done = marker();
+    let runner = match checks {
+        None => format!("import runpy\nrunpy.run_path('solution.py', run_name='__main__')\nprint('{done}')\n"),
+        Some(checks) => format!("from solution import *\n{checks}\nprint('{done}')\n"),
+    };
+    with_scratch(&[("solution.py", solution), ("run.py", &runner)], |dir| {
+        let mut run = in_sandbox(dir, "run.py")?;
+        run.passed = run.passed && run.output.contains(&done);
+        run.output = run.output.replace(&done, "").trim_end().to_string();
+        Ok(run)
+    })
+}
+
+/// One check that did not hold: the lines it spans and what happened.
+struct Failed {
+    first: usize,
+    last: usize,
+    error: String,
+}
+
+/// Run the checks one statement at a time. `None`: they never got through.
+fn failing_checks(solution: &str, checks: &str) -> Result<Option<Vec<Failed>>, String> {
+    let done = marker();
+    let runner = format!(
+        "import ast\nns = {{'__name__': 'solution'}}\nexec(compile(open('solution.py').read(), 'solution.py', 'exec'), ns)\nfor node in ast.parse(open('checks.py').read()).body:\n    try:\n        exec(compile(ast.Module(body=[node], type_ignores=[]), 'checks.py', 'exec'), ns)\n    except BaseException as e:\n        print('{done} FAIL', node.lineno, node.end_lineno, type(e).__name__, str(e)[:150].replace(chr(10), ' '))\nprint('{done} END')\n"
+    );
+    with_scratch(&[("solution.py", solution), ("checks.py", checks), ("run.py", &runner)], |dir| {
+        let run = in_sandbox(dir, "run.py")?;
+        if !run.output.contains(&format!("{done} END")) {
+            return Ok(None);
+        }
+        let prefix = format!("{done} FAIL ");
+        let failed = run.output.lines().filter_map(|line| {
+            let mut parts = line.split_once(&prefix)?.1.splitn(3, ' ');
+            let first = parts.next()?.parse().ok()?;
+            let last = parts.next()?.parse().ok()?;
+            Some(Failed { first, last, error: parts.next().unwrap_or("").to_string() })
+        });
+        Ok(Some(failed.collect()))
+    })
+}
+
+fn lines_of(text: &str, first: usize, last: usize) -> String {
+    text.lines().skip(first - 1).take(last + 1 - first).collect::<Vec<_>>().join("\n")
+}
+
+/// Drop the lines of the checks judged wrong, keeping the rest runnable.
+fn without(checks: &str, spans: &[(usize, usize)]) -> String {
+    let kept = checks.lines().enumerate().filter(|(n, _)| !spans.iter().any(|(a, b)| (*a..=*b).contains(&(n + 1))));
+    kept.map(|(_, line)| format!("{line}\n")).collect()
+}
+
+/// The last fenced code block of a reply (Python or untagged).
+pub fn extract_python(reply: &str) -> Option<String> {
+    let (mut found, mut with_code) = (None, None);
+    let mut block: Option<(bool, String)> = None;
+    for line in reply.lines() {
+        match (line.trim_start().strip_prefix("```"), block.as_mut()) {
+            (Some(tag), None) => block = Some((matches!(tag.trim(), "" | "python" | "py"), String::new())),
+            (Some(_), Some(_)) => {
+                if let Some((true, code)) = block.take() {
+                    if code.contains("def ") || code.contains("class ") {
+                        with_code = Some(code.clone());
+                    }
+                    found = Some(code);
+                }
+            }
+            (None, Some((_, code))) => {
+                code.push_str(line);
+                code.push('\n');
+            }
+            (None, None) => {}
+        }
+    }
+    with_code.or(found)
+}
+
+/// One message of the exchange with the model: (role, text).
+pub type Turn = (&'static str, String);
+
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    /// The last program the model wrote, if it wrote one.
+    pub code: Option<String>,
+    /// True only when every check passed.
+    pub verified: bool,
+    pub tries: usize,
+    /// What failed, when `verified` is false.
+    pub problem: String,
+}
+
+pub const SOLVE_RULES: &str = "Answer with one ```python block: the complete solution, then `if __name__ == \"__main__\":` with at least 8 assert checks you derived from the task, including edge cases. Use only the standard library.";
+
+const CHECK_RULES: &str = "You are reviewing a task before anyone solves it. Reply with one ```python block holding only 6 to 10 assert statements that any correct solution must pass, using the exact function names of the task. Read the rules closely; write only asserts you are certain of.";
+
+/// Most disputed checks judged in one round.
+const JUDGED: usize = 4;
+
+/// Ask, without the solution in sight, whether the task really requires what a
+/// failing check asserts. True means the check is wrong.
+fn check_is_wrong(task: &str, check: &str, error: &str, ask: &mut dyn FnMut(&[Turn]) -> Result<String, String>) -> Result<bool, String> {
+    let question = format!(
+        "A solution and one check disagree. Decide from the task text alone.\n\nTask:\n{task}\n\nCheck:\n{check}\n\nRunning it gives: {error}\n\nDoes the task require what this check asserts? Quote the deciding rule, work out the expected value step by step, then end with a line that is exactly CHECK-IS-WRONG or CODE-IS-WRONG."
+    );
+    let reply = ask(&[("user", question)])?;
+    Ok(reply.lines().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.contains("CHECK-IS-WRONG")))
+}
+
+/// Solve `task`: write, run the checks, feed failures back, at most `tries`
+/// rounds. `ask` sends the exchange to the model and returns its reply.
+pub fn solve(task: &str, tries: usize, ask: &mut dyn FnMut(&[Turn]) -> Result<String, String>) -> Result<Outcome, String> {
+    // A second set of checks, written without seeing any solution, so that a
+    // misreading in the solution does not also pass its own checks.
+    let second = extract_python(&ask(&[("user", format!("{CHECK_RULES}\n\nTask:\n{task}"))])?);
+    let mut second = second.filter(|c| c.contains("assert"));
+    let mut turns: Vec<Turn> = vec![("user", format!("{task}\n\n{SOLVE_RULES}"))];
+    let mut outcome = Outcome { code: None, verified: false, tries: 0, problem: String::new() };
+    // How many independent checks the kept attempt fails.
+    let mut best = usize::MAX;
+    while outcome.tries < tries {
+        outcome.tries += 1;
+        let reply = ask(&turns)?;
+        let Some(code) = extract_python(&reply) else {
+            outcome.problem = "The reply had no Python block.".into();
+            turns.push(("assistant", reply));
+            turns.push(("user", format!("{} {SOLVE_RULES}", outcome.problem)));
+            continue;
+        };
+        let own = run_python(&code, None)?;
+        let mut failures = usize::MAX - 1;
+        let problem = if !code.contains("assert") {
+            Some("The program has no assert checks.".to_string())
+        } else if !own.passed {
+            Some(format!("Your program failed its own run:\n{}", own.output))
+        } else if let Some(checks) = second.clone() {
+            match failing_checks(&code, &checks)? {
+                None => Some("The independent checks could not run against your code: check the names the task asks for.".to_string()),
+                Some(failed) => {
+                    let (mut wrong, mut real) = (Vec::new(), Vec::new());
+                    for (n, f) in failed.iter().enumerate() {
+                        let check = lines_of(&checks, f.first, f.last);
+                        if n < JUDGED && check_is_wrong(task, &check, &f.error, ask)? {
+                            wrong.push((f.first, f.last));
+                        } else {
+                            real.push(format!("{check}\n  -> {}", f.error));
+                        }
+                    }
+                    if !wrong.is_empty() {
+                        second = Some(without(&checks, &wrong));
+                    }
+                    failures = real.len();
+                    (!real.is_empty()).then(|| {
+                        format!(
+                            "An independent check of the task fails on your code:\n{}\nFix the cause, then re-check every rule of the task.",
+                            real.join("\n")
+                        )
+                    })
+                }
+            }
+        } else {
+            // Own checks alone are not verification.
+            outcome.code = Some(code);
+            outcome.problem = "No independent checks were produced, so only its own checks ran.".into();
+            break;
+        };
+        if problem.is_none() || failures <= best {
+            best = failures;
+            outcome.code = Some(code);
+        }
+        match problem {
+            None => {
+                outcome.verified = true;
+                outcome.problem.clear();
+                break;
+            }
+            Some(problem) => {
+                turns.push(("assistant", reply));
+                turns.push(("user", format!("{problem}\n\n{SOLVE_RULES}")));
+                outcome.problem = problem;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+/// What the screen says about an outcome.
+pub fn describe(outcome: &Outcome) -> String {
+    let code = outcome.code.as_deref().unwrap_or("(no code)").trim_end();
+    if outcome.verified {
+        format!("```python\n{code}\n```\nChecked: it ran and passed its own checks and a second set written without seeing it (try {}). Checks can miss things.", outcome.tries)
+    } else {
+        format!("```python\n{code}\n```\nNOT verified after {} tries. {}", outcome.tries, outcome.problem)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_passes_or_fails_by_really_running() {
+        assert!(run_python("print(1)", None).unwrap().passed);
+        let bad = run_python("assert 1 == 2, 'nope'", None).unwrap();
+        assert!(!bad.passed && bad.output.contains("nope"), "{bad:?}");
+        let checked = run_python("def f(x):\n    return x + 1\n", Some("assert f(1) == 2")).unwrap();
+        assert!(checked.passed, "{checked:?}");
+    }
+
+    #[test]
+    fn the_sandbox_has_no_network_no_home_and_a_time_limit() {
+        let probe = "import os, socket\nassert not os.path.exists('/home')\nassert 'HOME' not in os.environ\ntry:\n    socket.create_connection(('1.1.1.1', 53), 2)\n    raise SystemExit('network is open')\nexcept OSError:\n    pass\n";
+        let run = run_python(probe, None).unwrap();
+        assert!(run.passed, "{run:?}");
+        let slow = run_python("while True:\n    pass\n", None).unwrap();
+        assert!(!slow.passed && slow.output.contains("time limit"), "{slow:?}");
+        let loud = run_python("while True:\n    print('x' * 1000)\n", None).unwrap();
+        assert!(!loud.passed && loud.output.chars().count() <= SHOWN + 40);
+    }
+
+    #[test]
+    fn takes_the_last_python_block() {
+        let reply = "```text\nno\n```\n```python\na = 1\n```\nthen\n```\nb = 2\n```";
+        assert_eq!(extract_python(reply).unwrap(), "b = 2\n");
+        assert_eq!(extract_python("no code here"), None);
+    }
+
+    fn block(code: &str) -> String {
+        format!("```python\n{code}\n```")
+    }
+
+    #[test]
+    fn leaving_early_is_not_passing() {
+        assert!(!run_python("import sys\nsys.exit(0)\n", Some("assert False")).unwrap().passed);
+        assert!(!run_python("import sys\nif __name__ == '__main__':\n    sys.exit(0)\n", None).unwrap().passed);
+    }
+
+    #[test]
+    fn a_wrong_independent_check_is_judged_and_dropped() {
+        let mut replies = vec![
+            block("assert double(2) == 4\nassert double(3) == 7"),
+            block("def double(x):\n    return 2 * x\nif __name__ == '__main__':\n    assert double(1) == 2"),
+            "The task says double, so 6.\nCHECK-IS-WRONG".to_string(),
+        ]
+        .into_iter();
+        let out = solve("Write double(x).", 3, &mut |_| Ok(replies.next().unwrap())).unwrap();
+        assert!(out.verified && out.tries == 1, "{out:?}");
+    }
+
+    #[test]
+    fn a_right_independent_check_is_fed_back() {
+        let mut replies = vec![
+            block("assert double(3) == 6"),
+            block("def double(x):\n    return x + x + 1\nif __name__ == '__main__':\n    assert double(0) == 1"),
+            "CODE-IS-WRONG".to_string(),
+            block("def double(x):\n    return 2 * x\nif __name__ == '__main__':\n    assert double(1) == 2"),
+        ]
+        .into_iter();
+        let mut seen = Vec::new();
+        let out = solve("Write double(x).", 3, &mut |turns| {
+            seen.push(turns.last().unwrap().1.clone());
+            Ok(replies.next().unwrap())
+        })
+        .unwrap();
+        assert!(out.verified && out.tries == 2, "{out:?}");
+        assert!(seen[3].contains("independent check") && seen[3].contains("assert double(3) == 6"), "{}", seen[3]);
+    }
+
+    #[test]
+    fn what_never_passes_is_not_called_verified() {
+        let mut calls = 0;
+        let out = solve("Write f().", 2, &mut |_| {
+            calls += 1;
+            Ok(if calls == 1 { "no checks".into() } else { block("assert False") })
+        })
+        .unwrap();
+        assert!(!out.verified && out.tries == 2 && out.code.is_some() && out.problem.contains("failed"), "{out:?}");
+    }
 }
