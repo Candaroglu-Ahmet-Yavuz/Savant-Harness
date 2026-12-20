@@ -104,8 +104,8 @@ export const HANDOFF_FIELDS = [
 ] as const;
 
 /**
- * Chat: each model family brings its own effort, which can still be changed by
- * hand afterwards. Internal "High" shows as Max, "Medium" as High.
+ * Chat: each router has one fixed effort that cannot be changed. Work agents
+ * choose their own. Internal "High" shows as Max, "Medium" as High.
  */
 export function effortForModel(id: string): Effort | null {
   if (id.endsWith("Stark")) return "High";

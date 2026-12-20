@@ -93,6 +93,8 @@ pub fn run_python(solution: &str, checks: Option<&str>) -> Result<Run, String> {
     let done = marker();
     let runner = match checks {
         None => format!("import runpy\nrunpy.run_path('solution.py', run_name='__main__')\nprint('{done}')\n"),
+        // Checks that drive the program themselves (stdin in, stdout out).
+        Some(checks) if checks.starts_with("# stdin-program") => format!("{checks}\nprint('{done}')\n"),
         Some(checks) => format!("from solution import *\n{checks}\nprint('{done}')\n"),
     };
     with_scratch(&[("solution.py", solution), ("run.py", &runner)], |dir| {

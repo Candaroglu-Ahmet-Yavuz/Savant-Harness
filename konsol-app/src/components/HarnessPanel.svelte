@@ -8,9 +8,9 @@
     formatUsd,
     hasPricing,
     openThread,
-    pricingState,
-  } from "../lib/store.svelte";
+    pricingState, activeEffort } from "../lib/store.svelte";
   import { effortLabel } from "../lib/catalog";
+  import MethodsEditor from "./MethodsEditor.svelte";
 
   const LIMITS: Record<string, number> = { "1M": 1_048_576, "2M": 2_097_152, "3M": 3_145_728, "4M": 4_194_304 };
   const nf = new Intl.NumberFormat("en-US");
@@ -29,7 +29,7 @@
   const area = $derived(consoleState.area);
   const selId = $derived(consoleState.selectedModelId[area]);
   const profile = $derived(consoleState.profiles[area].find((p) => p.id === selId) ?? consoleState.profiles[area][0] ?? null);
-  const effortNow = $derived(consoleState.effortByArea[area]);
+  const effortNow = $derived(activeEffort());
   const replies = $derived(thread.messages.filter((m) => m.sender !== "user"));
   const users = $derived(thread.messages.filter((m) => m.sender === "user"));
   const sum = (k: "tokIn" | "tokOut" | "tokReason" | "tokCacheRead" | "tokCacheWrite") =>
@@ -115,6 +115,8 @@
       <div class="kv"><span>Effort</span><b>{effortLabel(effortNow)}</b></div>
       <div class="kv"><span>Context limit</span><b>{fmt(limit)}</b></div>
     </section>
+
+    <MethodsEditor />
 
     <h3 class="ctx-h">Tokenizer</h3>
     <div class="meter" aria-label="Context usage"><i style="width:{Math.min(100, usage)}%"></i></div>

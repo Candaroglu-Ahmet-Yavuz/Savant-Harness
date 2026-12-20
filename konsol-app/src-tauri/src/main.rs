@@ -76,6 +76,7 @@ async fn send_chat(
         Effort::Medium => "high",
         Effort::High => "max",
     };
+    let system = with_field_notes(area, &model, system, &messages);
     tauri::async_runtime::spawn_blocking(move || {
         engine::send_chat(effort_api, &system, &messages, max_tokens)
     })
@@ -109,6 +110,7 @@ async fn send_chat_stream(
         Some(path) => Some(open_root(&path)?),
         None => None,
     };
+    let system = with_field_notes(area, &model, system, &messages);
     tauri::async_runtime::spawn_blocking(move || {
         engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), &mut |piece| {
             let _ = on_delta.send(piece.to_string());
@@ -116,6 +118,15 @@ async fn send_chat_stream(
     })
     .await
     .map_err(|_| "The engine request was interrupted.".to_string())?
+}
+
+/// A Work agent gets the notes of the system map that fit the latest message.
+fn with_field_notes(area: Area, model: &str, system: String, messages: &[engine::ChatMessage]) -> String {
+    let asked = messages.iter().rev().find(|m| m.role == "user");
+    match asked.and_then(|m| harness_core::playbook::notes_for(model, &m.content)).filter(|_| area == Area::Work) {
+        Some(notes) => format!("{system}\n\n{notes}"),
+        None => system,
+    }
 }
 
 fn open_root(input: &str) -> Result<std::path::PathBuf, String> {
@@ -145,6 +156,24 @@ async fn verify_task(model: String, effort: Effort, system: String, task: String
         .map_err(|_| "The check was interrupted.".to_string())?
 }
 
+/// The method files of SUB-Q6.4-Robust: built in, plus the user's own.
+#[tauri::command]
+fn list_methods() -> Vec<harness_core::playbook::Method> {
+    harness_core::playbook::methods(harness_core::playbook::user_dir().as_deref())
+}
+
+#[tauri::command]
+fn save_method(name: String, text: String) -> Result<(), String> {
+    let dir = harness_core::playbook::user_dir().ok_or("The home folder is unknown.")?;
+    harness_core::playbook::save(&dir, &name, &text)
+}
+
+#[tauri::command]
+fn reset_method(name: String) -> Result<(), String> {
+    let dir = harness_core::playbook::user_dir().ok_or("The home folder is unknown.")?;
+    harness_core::playbook::reset(&dir, &name)
+}
+
 #[tauri::command]
 async fn snap_decide(model: String, payload: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || engine::decide(&model, &payload))
@@ -165,6 +194,9 @@ fn main() {
             send_chat_stream,
             open_folder,
             verify_task,
+            list_methods,
+            save_method,
+            reset_method,
             snap_decide
         ])
         .run(tauri::generate_context!())

@@ -382,6 +382,8 @@ export function selectProfile(profileId: string): void {
 }
 
 export function setEffort(effort: Effort): void {
+  // Chat holds routers only; each one has its own fixed effort.
+  if (consoleState.area === "chat") return;
   consoleState.effortByArea[consoleState.area] = effort;
   persistSelection();
 }
@@ -394,7 +396,8 @@ export function activeProfile(): ProfileItem | null {
 }
 
 export function activeEffort(): Effort {
-  return consoleState.effortByArea[consoleState.area];
+  const routed = consoleState.area === "chat" ? effortForModel(activeProfile()?.id ?? "") : null;
+  return routed ?? consoleState.effortByArea[consoleState.area];
 }
 
 export function activeThread(): ConversationThread {
@@ -636,7 +639,7 @@ export async function submitMessage(
     : activeThread();
   if (!thread || busyThreads[thread.id]) return;
   const modelId = pane?.modelId ?? activeProfile()?.id ?? "not selected";
-  const effort = pane?.effort ?? consoleState.effortByArea[area];
+  const effort = (area === "chat" ? effortForModel(pane?.modelId ?? consoleState.selectedModelId.chat ?? "") : null) ?? pane?.effort ?? consoleState.effortByArea[area];
 
   busyThreads[thread.id] = true;
   try {

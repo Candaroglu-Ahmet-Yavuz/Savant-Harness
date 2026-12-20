@@ -129,8 +129,9 @@ fn chat_repl_commands() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let text = stdout(&out);
-    assert!(text.contains("effort -> High"));
-    assert!(text.contains("Engine not connected (mock). Selection: SUB-Q6.4-Stark · Effort: High"));
+    // Stark is a router: its effort cannot be changed.
+    assert!(text.contains("SUB-Q6.4-Stark is a router with a fixed effort (Max)."), "{text}");
+    assert!(text.contains("Engine not connected (mock). Selection: SUB-Q6.4-Stark · Effort: Max"), "{text}");
     assert!(text.contains("model -> SUB-Q6.1-Flash"));
 }
 
@@ -277,19 +278,19 @@ fn effort_names_and_pricing_toml_and_usage_json() {
     )
     .unwrap();
 
-    // Legacy light -> Low, medium -> High, max -> Max
+    // Legacy names are still accepted, but Flash is a router: always Low.
     let out_low = run_home(&["chat", "-m", "SUB-Q6.1-Flash", "-e", "light", "ping"], &home);
     assert!(out_low.status.success());
     assert!(stdout(&out_low).contains("Effort: Low"));
 
     let out_med = run_home(&["chat", "-m", "SUB-Q6.1-Flash", "-e", "medium", "ping"], &home);
     assert!(out_med.status.success());
-    assert!(stdout(&out_med).contains("Effort: High"));
+    assert!(stdout(&out_med).contains("Effort: Low"));
 
     let out_max = run_home(&["chat", "-m", "SUB-Q6.1-Flash", "-e", "max", "ping"], &home);
     assert!(out_max.status.success());
     let text_max = stdout(&out_max);
-    assert!(text_max.contains("Effort: Max"), "{text_max}");
+    assert!(text_max.contains("Effort: Low"), "{text_max}");
     assert!(!text_max.contains("price not set"), "pricing.toml should be active: {text_max}");
 
     let usage_out = run_home(&["usage", "--json"], &home);

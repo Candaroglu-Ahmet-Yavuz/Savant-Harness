@@ -79,6 +79,20 @@ pub fn effort_label(e: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// The Chat routers each have one fixed effort; Work agents choose their own.
+pub fn fixed_effort(id: &str) -> Option<(&'static str, &'static str)> {
+    let level = if id.ends_with("-Stark") {
+        "max"
+    } else if id.ends_with("-Grand") {
+        "high"
+    } else if id.ends_with("-Flash") {
+        "low"
+    } else {
+        return None;
+    };
+    effort_label(level)
+}
+
 // ---------------------------------------------------------------- pricing & metrics
 
 #[derive(Clone, Copy, Debug)]
@@ -513,7 +527,7 @@ fn cmd_bench(file: &std::path::Path, out: &std::path::Path, effort: &str, tries:
         return 1;
     };
     let effort = effort_label(effort).map(|(_, api)| api).unwrap_or("max");
-    let result = if once { bench::run_once(&key, file, out, effort, &persona) } else { bench::run_bench(&key, file, out, effort, tries.clamp(1, 5), &persona) };
+    let result = if bench::is_quiz(file) { bench::run_quiz(&key, file, out, effort, &persona) } else if once { bench::run_once(&key, file, out, effort, &persona) } else { bench::run_bench(&key, file, out, effort, tries.clamp(1, 5), &persona) };
     match result {
         Ok(summary) => {
             println!("{summary}");
@@ -571,6 +585,7 @@ pub fn send_chat_or_mock(
     // Work only: the folder the model may read.
     folder: Option<&std::path::Path>,
 ) -> Result<(String, ReplyMetrics, bool), String> {
+    let (effort_label, effort_api) = fixed_effort(&profile.id).unwrap_or((effort_label, effort_api));
     let request = harness_core::MockRequest {
         model: &profile.id,
         effort: effort_label,
@@ -587,6 +602,10 @@ pub fn send_chat_or_mock(
             turns.push(api::ChatMessage { role: "system".into(), content: note, agent: None });
         }
         let history = turns.as_slice();
+        // A Work agent gets the notes of the system map that fit this message.
+        if let Some(notes) = harness_core::playbook::notes_for(&profile.id, text).filter(|_| area == "work") {
+            sys = format!("{sys}\n\n{notes}");
+        }
         let folder = folder.filter(|_| area == "work");
         if let Some(root) = folder {
             sys = format!(
@@ -987,6 +1006,10 @@ fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) 
             continue;
         }
         if let Some(rest) = text.strip_prefix("/effort ") {
+            if let Some((fixed, _)) = fixed_effort(&profile.id) {
+                println!("{} is a router with a fixed effort ({fixed}).", profile.id);
+                continue;
+            }
             match resolve_effort(rest.trim()) {
                 Ok((l, r)) => { label = l; reasoning = r; println!("effort -> {label} (reasoning_effort {reasoning})"); }
                 Err(_) => println!("unknown effort '{}' (expected low|high|max)", rest.trim()),
@@ -1971,7 +1994,7 @@ fn main() -> ExitCode {
         Some(Command::Work { model, effort, task }) => cmd_work(model, effort, task),
         Some(Command::Usage { json }) => cmd_usage(json),
         Some(Command::Bench { file, out, effort, tries, agent, answers, once }) => match answers {
-            Some(answers) => match bench::score(&file, &answers) {
+            Some(answers) => match if bench::is_quiz(&file) { bench::score_quiz(&file, &answers) } else { bench::score(&file, &answers) } {
                 Ok(line) => {
                     println!("{line}");
                     EXIT_OK as u8
@@ -2030,5 +2053,23 @@ mod editor_tests {
             }
         }
         assert_eq!(decoded, sample);
+    }
+}
+
+#[cfg(test)]
+mod router_effort_tests {
+    use super::fixed_effort;
+
+    #[test]
+    fn routers_are_fixed_and_work_agents_are_not() {
+        assert_eq!(fixed_effort("SUB-Q6.4-Stark"), Some(("Max", "max")));
+        for (name, label) in [("light", "Low"), ("medium", "High"), ("max", "Max")] {
+            assert_eq!(crate::effort_label(name).map(|l| l.0), Some(label));
+        }
+        assert_eq!(fixed_effort("SUB-Q6.2-Grand"), Some(("High", "high")));
+        assert_eq!(fixed_effort("SUB-Q6.1-Flash"), Some(("Low", "low")));
+        for work in ["SUB-Q6.4-Robust", "SUB-Q6.3-Vertex", "SUB-Q6.4-Zenith", "SUB-Q6.4-Savant"] {
+            assert_eq!(fixed_effort(work), None);
+        }
     }
 }

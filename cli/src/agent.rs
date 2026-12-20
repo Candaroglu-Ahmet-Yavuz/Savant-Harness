@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const MAX_MODEL_CALLS: usize = 16;
+const MAX_MODEL_CALLS: usize = 60;
 const MAX_OUTPUT_BYTES: usize = 8_000;
 const COMMAND_TIMEOUT_SECS: u64 = 120;
 
@@ -136,7 +136,7 @@ impl AgentSession {
                 "messages": self.messages,
                 "tools": tools_schema(),
                 "reasoning_effort": effort,
-                "max_tokens": 16000
+                "max_tokens": api::DEFAULT_MAX_TOKENS
             });
             let v = api::chat_raw(api_key, &body)?;
             self.add_usage(&v);

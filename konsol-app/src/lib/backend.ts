@@ -211,6 +211,25 @@ export async function verifyTask(model: string, effort: Effort, system: string, 
   };
 }
 
+export interface Method {
+  name: string;
+  title: string;
+  custom: boolean;
+  text: string;
+}
+
+export async function listMethods(): Promise<Method[]> {
+  return (await invoke<Method[]>("list_methods")) ?? [];
+}
+
+export async function saveMethod(name: string, text: string): Promise<void> {
+  await invoke("save_method", { name, text });
+}
+
+export async function resetMethod(name: string): Promise<void> {
+  await invoke("reset_method", { name });
+}
+
 /** Full path of a folder the user typed, or an error saying why it is refused. */
 export async function openFolder(path: string): Promise<string> {
   return invoke<string>("open_folder", { path });

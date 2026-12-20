@@ -99,7 +99,7 @@
           <ModelMenu selected={pane.modelId} onpick={pickModel} />
         </div>
       {/if}
-      <button type="button" class="pane-select pane-effort" aria-label={`Effort for pane ${index + 1}`} aria-haspopup="listbox" aria-expanded={effortAt !== null} onclick={toggleEfforts}>{effortLabel(pane.effort)}</button>
+      <button type="button" class="pane-select pane-effort" aria-label={`Effort for pane ${index + 1}`} aria-haspopup="listbox" aria-expanded={effortAt !== null} title="This router has a fixed effort" disabled onclick={toggleEfforts}>{effortLabel(effortForModel(pane.modelId) ?? pane.effort)}</button>
       {#if effortAt}
         <div class="pane-efforts" role="listbox" aria-label="Effort" style={effortAt}>
           {#each EFFORTS as level (level)}

@@ -1,0 +1,204 @@
+//! The system map: notes for one field, added only when the message is about it.
+//! The text lives in `shared/system-map.json`, the same for the app and `subq`.
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// Detailed methods, one file per kind of task. The user's file of the same
+/// name in `user_dir()` replaces the built-in one.
+const BUILT_IN: &[(&str, &str)] = &[
+    ("aime", include_str!("../../shared/methods/aime.md")),
+    ("arc", include_str!("../../shared/methods/arc.md")),
+    ("code", include_str!("../../shared/methods/code.md")),
+    ("decision", include_str!("../../shared/methods/decision.md")),
+    ("economics", include_str!("../../shared/methods/economics.md")),
+    ("gpqa", include_str!("../../shared/methods/gpqa.md")),
+    ("gsm8k", include_str!("../../shared/methods/gsm8k.md")),
+    ("instruction", include_str!("../../shared/methods/instruction.md")),
+    ("longbench", include_str!("../../shared/methods/longbench.md")),
+    ("math", include_str!("../../shared/methods/math.md")),
+    ("mmlu-pro", include_str!("../../shared/methods/mmlu-pro.md")),
+];
+/// The agent these methods belong to.
+pub const METHOD_AGENT: &str = "SUB-Q6.4-Robust";
+const MAX_METHOD_BYTES: usize = 20_000;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Method {
+    pub name: String,
+    pub title: String,
+    /// True when the user's own file is in use.
+    pub custom: bool,
+    pub text: String,
+}
+
+/// Where the user adds or edits methods.
+pub fn user_dir() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    config.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|c| c.join("savant-harness/methods"))
+}
+
+fn header<'a>(text: &'a str, key: &str) -> &'a str {
+    let block = text.strip_prefix("---\n").and_then(|t| t.split_once("\n---")).map_or("", |(head, _)| head);
+    block.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).map_or("", str::trim)
+}
+
+fn body(text: &str) -> &str {
+    text.strip_prefix("---\n").and_then(|t| t.split_once("\n---\n")).map_or(text, |(_, rest)| rest).trim()
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Built-in methods, replaced or extended by the files in `dir`.
+pub fn methods(dir: Option<&Path>) -> Vec<Method> {
+    let make = |name: &str, text: String, custom: bool| {
+        let title = Some(header(&text, "title")).filter(|t| !t.is_empty()).unwrap_or(name).to_string();
+        Method { name: name.to_string(), title, custom, text }
+    };
+    let mut all: Vec<Method> = BUILT_IN.iter().map(|(name, text)| make(name, (*text).to_string(), false)).collect();
+    for entry in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|n| valid_name(n)) else { continue };
+        let small = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_METHOD_BYTES as u64);
+        if path.extension().is_none_or(|x| x != "md") || !small {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            all.retain(|m| m.name != name);
+            all.push(make(name, text, true));
+        }
+    }
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
+}
+
+/// Save the user's version of a method (or a new one).
+pub fn save(dir: &Path, name: &str, text: &str) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err("Use small letters, digits and hyphens for a method name.".into());
+    }
+    if text.len() > MAX_METHOD_BYTES {
+        return Err("A method file is at most 20 KB.".into());
+    }
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(format!("{name}.md")), text)).map_err(|e| e.to_string())
+}
+
+/// Drop the user's version; a built-in method comes back.
+pub fn reset(dir: &Path, name: &str) -> Result<(), String> {
+    if !valid_name(name) {
+        return Err("Unknown method.".into());
+    }
+    match std::fs::remove_file(dir.join(format!("{name}.md"))) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// What to add to the system prompt for this message: Robust gets its method
+/// file when one fits, every other case gets the short notes of the system map.
+pub fn notes_for(model: &str, message: &str) -> Option<String> {
+    notes_from(user_dir().as_deref(), model, message)
+}
+
+fn notes_from(dir: Option<&Path>, model: &str, message: &str) -> Option<String> {
+    if model == METHOD_AGENT {
+        let lower = message.to_lowercase();
+        let tokens = tokens(&lower);
+        let best = methods(dir)
+            .into_iter()
+            .map(|m| (2 * matches(header(&m.text, "strong"), &lower, &tokens) + matches(header(&m.text, "weak"), &lower, &tokens), m))
+            .filter(|(score, _)| *score >= 2)
+            .max_by_key(|(score, _)| *score);
+        if let Some((_, method)) = best {
+            return Some(format!("## Method for this message\n{}", body(&method.text)));
+        }
+    }
+    select(message)
+}
+
+fn tokens(text: &str) -> HashSet<&str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '+').filter(|t| !t.is_empty()).collect()
+}
+
+/// One word must be a whole word; a phrase may appear anywhere.
+fn found(key: &str, text: &str, tokens: &HashSet<&str>) -> bool {
+    if key.contains(' ') || key.contains('\'') { text.contains(key) } else { tokens.contains(key) }
+}
+
+fn matches(list: &str, text: &str, tokens: &HashSet<&str>) -> usize {
+    list.split(',').map(str::trim).filter(|k| !k.is_empty() && found(k, text, tokens)).count()
+}
+
+fn map() -> &'static Value {
+    static MAP: OnceLock<Value> = OnceLock::new();
+    MAP.get_or_init(|| serde_json::from_str(include_str!("../../shared/system-map.json")).expect("system-map.json is valid"))
+}
+
+fn words(list: &Value) -> impl Iterator<Item = &str> {
+    list.as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// The notes for at most two fields the message is about, or `None`.
+pub fn select(message: &str) -> Option<String> {
+    let text = message.to_lowercase();
+    let tokens = tokens(&text);
+    let has = |key: &str| found(key, &text, &tokens);
+    let mut hits: Vec<(usize, &Value)> = map()["domains"]
+        .as_array()?
+        .iter()
+        .map(|d| (2 * words(&d["strong"]).filter(|k| has(k)).count() + words(&d["weak"]).filter(|k| has(k)).count(), d))
+        .filter(|(score, _)| *score >= 2)
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0));
+    let notes: Vec<String> = hits
+        .iter()
+        .take(2)
+        .map(|(_, d)| {
+            let part = |name: &str, label: &str| {
+                let lines: String = words(&d[name]).map(|w| format!("\n- {w}")).collect();
+                if lines.is_empty() { String::new() } else { format!("\n{label}:{lines}") }
+            };
+            format!("## For this message: {}{}{}{}", d["title"].as_str().unwrap_or(""), part("route", "Route"), part("checks", "Check"), part("sources", "Sources"))
+        })
+        .collect();
+    (!notes.is_empty()).then(|| notes.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select;
+
+    #[test]
+    fn picks_the_field_of_the_message() {
+        assert!(select("Solve for x: the quadratic equation x^2 - 1 = 0").unwrap().contains("Algebra"));
+        let inflation = select("What is the latest inflation figure in the euro area?").unwrap();
+        assert!(inflation.contains("Economics") && inflation.contains("Current figures") && inflation.contains("eurostat"));
+    }
+
+    #[test]
+    fn robust_gets_its_method_and_the_user_can_change_it() {
+        let dir = std::env::temp_dir().join(format!("savant-methods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ask = "Solve this AIME problem.";
+        let own = super::notes_from(Some(&dir), super::METHOD_AGENT, ask).unwrap();
+        assert!(own.starts_with("## Method for this message") && own.contains("0 to 999"), "{own}");
+        // Other agents keep the short notes of the system map.
+        assert!(super::notes_from(Some(&dir), "SUB-Q6.4-Zenith", ask).unwrap().starts_with("## For this message"));
+        super::save(&dir, "aime", "---\ntitle: Mine\nstrong: aime\n---\nMy own way.").unwrap();
+        assert!(super::notes_from(Some(&dir), super::METHOD_AGENT, ask).unwrap().contains("My own way."));
+        super::reset(&dir, "aime").unwrap();
+        assert!(super::notes_from(Some(&dir), super::METHOD_AGENT, ask).unwrap().contains("0 to 999"));
+        assert!(super::save(&dir, "../escape", "x").is_err());
+        assert_eq!(super::notes_from(Some(&dir), super::METHOD_AGENT, "Hazır mısın?"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn small_talk_gets_nothing() {
+        assert_eq!(select("Hazır mısın?"), None);
+        assert_eq!(select("Thanks, that was a good answer."), None);
+    }
+}

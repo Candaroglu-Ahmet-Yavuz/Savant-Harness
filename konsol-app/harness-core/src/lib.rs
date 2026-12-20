@@ -22,6 +22,7 @@ pub mod files;
 pub mod runner;
 pub mod state;
 pub mod executor;
+pub mod playbook;
 pub mod verify;
 pub mod optimize;
 

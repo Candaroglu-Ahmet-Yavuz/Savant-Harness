@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "about": "Routing map for Work agents. A domain is added to the system prompt only when the user's message matches it. strong = 2 points, weak = 1 point; 2 points are needed and at most two domains are used.",
+  "domains": [
+    {
+      "id": "math-algebra",
+      "title": "Algebra and prealgebra (MATH)",
+      "strong": ["algebra", "polynomial", "quadratic", "inequality", "solve for", "denklem", "polinom", "cebir"],
+      "weak": ["equation", "roots", "coefficient", "function", "sequence", "simplify"],
+      "route": ["Name the unknowns and the conditions on them (integer, positive, domain).", "Translate each sentence into one equation or inequality.", "Look for structure before expanding: symmetry, factoring, substitution, Vieta.", "Solve, then discard roots that break a condition."],
+      "checks": ["Substitute the result back into the original statement.", "Test a small or special case."]
+    },
+    {
+      "id": "math-number-theory",
+      "title": "Number theory",
+      "strong": ["number theory", "divisible", "remainder", "prime", "modulo", "gcd", "asal", "bölünebilir", "kalan"],
+      "weak": ["digits", "integer", "multiple", "factor"],
+      "route": ["Factor into primes or reduce modulo the given number.", "Use parity, orders, Fermat or Euler, and the Chinese remainder theorem.", "Bound the search, then enumerate the remaining cases."],
+      "checks": ["Verify the smallest case by hand.", "Check every excluded case really is excluded."]
+    },
+    {
+      "id": "math-counting",
+      "title": "Counting and probability",
+      "strong": ["how many ways", "probability", "arrangements", "combinatorics", "permutation", "olasılık", "kaç farklı"],
+      "weak": ["choose", "random", "distinct", "committee", "dice", "coin"],
+      "route": ["Say exactly what one outcome is and whether order matters.", "Split into disjoint cases, or count the complement.", "Use symmetry, stars and bars, inclusion-exclusion or recursion."],
+      "checks": ["Count a tiny version by listing it.", "A probability lies between 0 and 1."]
+    },
+    {
+      "id": "math-geometry",
+      "title": "Geometry and precalculus",
+      "strong": ["triangle", "circle", "tangent", "geometry", "vector", "matrix", "complex number", "üçgen", "çember"],
+      "weak": ["angle", "area", "radius", "sine", "cosine", "distance", "volume"],
+      "route": ["Write the given lengths and angles and draw the figure in words.", "Choose one tool: similar triangles, power of a point, coordinates, vectors or complex numbers.", "Keep exact values until the end."],
+      "checks": ["Check units, sign and size against the figure."]
+    },
+    {
+      "id": "aime",
+      "title": "AIME competition problems",
+      "strong": ["aime", "find the remainder when", "relatively prime positive integers", "competition"],
+      "weak": ["positive integer", "find the number", "m+n"],
+      "route": ["The answer is an integer from 0 to 999; reread what exactly is asked (for example m+n).", "Identify the area (algebra, number theory, counting, geometry) and try small cases to find the pattern.", "Prove or check the pattern, then compute exactly."],
+      "checks": ["Recompute the final step a second way.", "Make sure the answer is in range."]
+    },
+    {
+      "id": "economics",
+      "title": "Economics (MMLU-Pro)",
+      "strong": ["economics", "elasticity", "inflation", "gdp", "monetary policy", "fiscal policy", "enflasyon", "ekonomi"],
+      "weak": ["demand", "supply", "unemployment", "exchange rate", "interest rate", "tariff", "market", "equilibrium"],
+      "route": ["State whether it is micro or macro and the time horizon (short or long run).", "Say which curve or variable moves first, then follow each effect.", "Separate real from nominal and levels from growth rates.", "For numbers, write the formula before inserting values."],
+      "checks": ["The direction of every effect matches the model named.", "Do not mix a movement along a curve with a shift of it."]
+    },
+    {
+      "id": "econometrics",
+      "title": "Econometrics and statistics",
+      "strong": ["econometrics", "regression", "estimator", "heteroskedasticity", "instrumental variable", "p-value", "regresyon"],
+      "weak": ["ols", "bias", "variance", "sample", "hypothesis", "confidence interval", "correlation"],
+      "route": ["Name the model, the assumption at stake and what the test or estimator needs.", "Ask what breaks: unbiasedness, consistency or only the standard errors.", "Compute the statistic with its degrees of freedom."],
+      "checks": ["Correlation is not causation.", "Match the conclusion to the significance level given."]
+    },
+    {
+      "id": "finance",
+      "title": "Finance and business",
+      "strong": ["finance", "bond", "portfolio", "npv", "capm", "dividend", "finans", "tahvil"],
+      "weak": ["stock", "yield", "option", "cash flow", "accounting", "return", "risk"],
+      "route": ["Draw the cash flows with their dates and the discount rate per period.", "Pick the formula that matches compounding and timing.", "Keep accounting, economic and legal meanings apart."],
+      "checks": ["Units of the rate match the period.", "The sign of each cash flow is right."]
+    },
+    {
+      "id": "current-data",
+      "title": "Current figures",
+      "strong": ["latest", "right now", "this year", "current rate", "today's", "güncel", "bugünkü", "şu anki"],
+      "weak": ["current", "recent", "2026"],
+      "route": ["You cannot browse. Say so before giving any figure that changes over time.", "Name the official series and where to read it, then ask for the value or work with the one the user gives.", "If you quote a remembered figure, give its date and call it possibly outdated."],
+      "checks": ["Never present a remembered or guessed number as current."],
+      "sources": ["US inflation: https://www.bls.gov/cpi/", "US series: https://fred.stlouisfed.org/", "US GDP: https://www.bea.gov/", "Euro area: https://ec.europa.eu/eurostat and https://data.ecb.europa.eu/", "World: https://data.imf.org/ and https://data.worldbank.org/", "Türkiye: https://data.tuik.gov.tr/ and https://evds2.tcmb.gov.tr/"]
+    },
+    {
+      "id": "natural-science",
+      "title": "Physics, chemistry, biology (GPQA)",
+      "strong": ["physics", "chemistry", "biology", "molecule", "reaction", "quantum", "enzyme", "fizik", "kimya"],
+      "weak": ["energy", "pressure", "mol", "cell", "gene", "field", "temperature"],
+      "route": ["Name the governing principle and its assumptions.", "Carry units through every step and estimate the magnitude.", "Compare the options against the mechanism, not the wording."],
+      "checks": ["Confirm with a limiting case or a second method.", "State ideal or real behaviour when it matters."]
+    },
+    {
+      "id": "law",
+      "title": "Law",
+      "strong": ["court", "statute", "plaintiff", "defendant", "admissible", "contract", "mahkeme", "hukuk"],
+      "weak": ["liability", "evidence", "rule", "right", "crime"],
+      "route": ["Name the field and the exact issue.", "State the rule, its elements and exceptions; check what the rule applies to.", "Apply each element to the facts and reject right results with wrong reasons."],
+      "checks": ["Watch burden, standard and procedural stage."]
+    },
+    {
+      "id": "health",
+      "title": "Health and clinical cases",
+      "strong": ["patient", "diagnosis", "treatment", "symptom", "hasta", "tedavi"],
+      "weak": ["dose", "surgery", "disease", "clinical", "therapy"],
+      "route": ["Fix age, history, time course and danger signs.", "Decide what must be excluded first.", "Choose the least invasive option that meets the need."],
+      "checks": ["Check contraindications before the answer."]
+    },
+    {
+      "id": "code",
+      "title": "Programming (HumanEval, LiveBench coding)",
+      "strong": ["def ", "python", "implement", "function signature", "stack trace", "kod yaz"],
+      "weak": ["code", "algorithm", "input", "output", "bug", "test"],
+      "route": ["Read the signature, examples and limits.", "List edge cases: empty, one item, ties, negatives, large input.", "Write the simplest solution that is fast enough, then trace one ordinary case."],
+      "checks": ["Return exactly the type and format asked.", "Run it when a sandbox is available."]
+    }
+  ]
+}

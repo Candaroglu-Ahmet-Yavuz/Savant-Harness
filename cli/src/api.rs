@@ -751,16 +751,91 @@ data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\ndata: [DONE]\n\n__HTTP
 }
 
 /// Send a raw chat-completions body (used by the agent loop for tool calling).
-/// Returns the parsed JSON response; the key never leaves this module.
+/// The reply is streamed, so a long one is not lost on a silent connection, and
+/// is returned in the shape of a whole reply; the key never leaves this module.
 pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let body_bytes =
-        serde_json::to_vec(body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
-    let url = format!("{}/v1/chat/completions", api_base());
-    let resp = run_curl(&url, api_key, Some(&body_bytes))?;
-    if resp.status != 200 {
-        return Err(map_http_error(resp.status, &resp.body));
+    let mut body = body.clone();
+    body["stream"] = serde_json::json!(true);
+    body["stream_options"] = serde_json::json!({"include_usage": true});
+    let bytes = serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
+    let tmp = TempFileGuard::write_json_0600(&bytes)?;
+    let mut child = Command::new(curl_bin())
+        .args(["-sS", "-N", "--max-time", "1800", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+        .arg(format!("@{}", tmp.path.display()))
+        .arg(format!("{}/v1/chat/completions", api_base()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed to invoke curl: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let headers = format!("Authorization: Bearer {}\nContent-Type: application/json\n", api_key.trim());
+        let _ = stdin.write_all(headers.as_bytes());
     }
-    serde_json::from_str(&resp.body).map_err(|_| "Invalid JSON response from SubQ API.".to_string())
+    let stdout = child.stdout.take().ok_or_else(|| "curl gave no output.".to_string())?;
+    let (reply, status) = whole_reply(std::io::BufReader::new(stdout));
+    let exit = child.wait().map_err(|e| format!("curl failed: {e}"))?;
+    match reply {
+        Ok(reply) if status == 200 && exit.success() => Ok(reply),
+        Err(other) if status != 0 && status != 200 => Err(map_http_error(status, &other)),
+        Err(other) if status == 200 && exit.success() => {
+            serde_json::from_str(&other).map_err(|_| "Invalid JSON response from SubQ API.".to_string())
+        }
+        _ => Err("Network error: the reply was cut off.".to_string()),
+    }
+}
+
+/// Put streamed pieces (text and tool calls) back into one reply. `Err` holds
+/// what was not an event: an error body, or a reply that did not stream.
+fn whole_reply(reader: impl std::io::BufRead) -> (Result<serde_json::Value, String>, u16) {
+    use serde_json::{json, Value};
+    let (mut content, mut calls, mut finish) = (String::new(), Vec::<Value>::new(), Value::Null);
+    let (mut usage, mut other, mut status, mut events) = (Value::Null, String::new(), 0, false);
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        if let Some(code) = line.strip_prefix("__HTTP__") {
+            status = code.trim().parse().unwrap_or(0);
+            continue;
+        }
+        let Some(data) = line.strip_prefix("data:") else {
+            other.push_str(&line);
+            continue;
+        };
+        let Ok(event) = serde_json::from_str::<Value>(data.trim()) else { continue };
+        events = true;
+        if event["usage"].is_object() {
+            usage = event["usage"].clone();
+        }
+        let choice = &event["choices"][0];
+        if !choice["finish_reason"].is_null() {
+            finish = choice["finish_reason"].clone();
+        }
+        content.push_str(choice["delta"]["content"].as_str().unwrap_or(""));
+        for (n, piece) in choice["delta"]["tool_calls"].as_array().into_iter().flatten().enumerate() {
+            let at = piece["index"].as_u64().map_or(n, |i| i as usize).min(63);
+            while calls.len() <= at {
+                calls.push(json!({"id": "", "type": "function", "function": {"name": "", "arguments": ""}}));
+            }
+            if let Some(id) = piece["id"].as_str().filter(|id| !id.is_empty()) {
+                calls[at]["id"] = json!(id);
+            }
+            if let Some(name) = piece["function"]["name"].as_str().filter(|name| !name.is_empty()) {
+                calls[at]["function"]["name"] = json!(name);
+            }
+            if let Some(more) = piece["function"]["arguments"].as_str() {
+                let so_far = calls[at]["function"]["arguments"].as_str().unwrap_or("").to_string();
+                calls[at]["function"]["arguments"] = json!(so_far + more);
+            }
+        }
+    }
+    if !events {
+        return (Err(other), status);
+    }
+    let mut message = json!({"role": "assistant", "content": content});
+    if !calls.is_empty() {
+        message["tool_calls"] = Value::Array(calls);
+    }
+    (Ok(json!({"choices": [{"message": message, "finish_reason": finish}], "usage": usage})), status)
 }
 
 /// One Decisions API (Snap) call. SubQ is asked not to store the request.
@@ -964,5 +1039,25 @@ mod tests {
         assert_eq!(map_http_error(401, "{}"), "Invalid API key (HTTP 401).");
         assert!(map_http_error(429, r#"{"error":{"message":"slow down"}}"#).contains("Rate limit exceeded (HTTP 429): slow down"));
         assert!(map_http_error(500, r#"{"error":"boom"}"#).contains("HTTP 500"));
+    }
+}
+
+#[cfg(test)]
+mod whole_reply_tests {
+    #[test]
+    fn joins_text_and_tool_calls() {
+        let feed = concat!(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\"}}]}}]}\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\\\"a\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n",
+            "data: {\"choices\":[],\"usage\":{\"total_tokens\":9}}\n",
+            "data: [DONE]\n__HTTP__200"
+        );
+        let (reply, status) = super::whole_reply(feed.as_bytes());
+        let reply = reply.unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(reply["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"], "{\"path\":\"a\"}");
+        assert_eq!(reply["usage"]["total_tokens"], 9);
+        let (plain, status) = super::whole_reply("{\"detail\":\"no\"}\n__HTTP__402".as_bytes());
+        assert_eq!((plain.unwrap_err().as_str(), status), ("{\"detail\":\"no\"}", 402));
     }
 }

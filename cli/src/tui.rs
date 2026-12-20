@@ -5,7 +5,7 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 
 use crate::{
-    agent, agent_info, api, complete_input, crew, effort_label, format_cost, load_pricing, log_usage,
+    agent, agent_info, api, complete_input, crew, effort_label, fixed_effort, format_cost, load_pricing, log_usage,
     profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, find_profile, models, Pricing,
     Profile, SessionTotals, EXIT_OK,
 };
@@ -137,7 +137,7 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 19] = [
+pub const TUI_COMMANDS: [CmdSpec; 20] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
@@ -152,6 +152,7 @@ pub const TUI_COMMANDS: [CmdSpec; 19] = [
     CmdSpec { name: "/howto", desc: "Guide: /howto terminals" },
     CmdSpec { name: "/use", desc: "Open the model picker (or /use <model>)" },
     CmdSpec { name: "/effort", desc: "Set effort: low | high | max" },
+    CmdSpec { name: "/methods", desc: "Robust's method files: list, or /methods <name>" },
     CmdSpec { name: "/info", desc: "Inspect active or named model" },
     CmdSpec { name: "/usage", desc: "Show session token, duration, and cost totals" },
     CmdSpec { name: "/clear", desc: "Clear conversation area" },
@@ -979,6 +980,11 @@ impl TuiApp {
             self.cmd_usage_card();
             return false;
         }
+        if text.starts_with("/effort ") && fixed_effort(&self.active.id).is_some() {
+            self.push(LineStyle::Dim, format!("{} is a router with a fixed effort ({}).", self.active.id, self.eff_label));
+            self.push_blank();
+            return false;
+        }
         if let Some(arg) = text.strip_prefix("/effort ") {
             match effort_label(arg.trim()) {
                 Some((l, r)) => {
@@ -1005,6 +1011,25 @@ impl TuiApp {
                 LineStyle::Dim,
                 format!("Current effort: {} (use /effort low|high|max)", self.eff_label),
             );
+            self.push_blank();
+            return false;
+        }
+        if text == "/methods" || text.starts_with("/methods ") {
+            let dir = harness_core::playbook::user_dir();
+            let all = harness_core::playbook::methods(dir.as_deref());
+            let wanted = text.trim_start_matches("/methods").trim();
+            match all.iter().find(|m| m.name == wanted) {
+                Some(m) => m.text.lines().for_each(|l| self.push(LineStyle::Dim, l.to_string())),
+                None => {
+                    self.push(LineStyle::Bold, format!("Methods of {} (/methods <name> shows one):", harness_core::playbook::METHOD_AGENT));
+                    for m in &all {
+                        self.push(LineStyle::Dim, format!("  {} · {}{}", m.name, m.title, if m.custom { " (yours)" } else { "" }));
+                    }
+                    if let Some(dir) = &dir {
+                        self.push(LineStyle::Dim, format!("To change or add one, write <name>.md in {}", dir.display()));
+                    }
+                }
+            }
             self.push_blank();
             return false;
         }
@@ -1041,6 +1066,9 @@ impl TuiApp {
 
     fn select_model(&mut self, p: Profile) {
         self.active = p;
+        if let Some((label, api)) = fixed_effort(&self.active.id) {
+            (self.eff_label, self.eff_api) = (label, api);
+        }
         self.push(
             LineStyle::Bold,
             format!(

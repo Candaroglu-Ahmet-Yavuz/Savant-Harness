@@ -1447,3 +1447,12 @@ dialog::backdrop { background: var(--backdrop); }
 .sel-item { text-align: left; white-space: nowrap; padding: 6px 22px 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
 .sel-item:hover, .sel-item:focus-visible { background: var(--surface); }
 .sel-item[aria-selected="true"] { background: var(--text); color: var(--bg); }
+
+.effort-trigger:disabled { opacity: 0.55; cursor: default; }
+
+.methods { margin-top: 12px; }
+.methods summary { cursor: pointer; font-weight: 600; }
+.methods select, .methods input, .methods textarea { width: 100%; margin-top: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--line, #3334); border-radius: 6px; padding: 6px; font: inherit; }
+.methods textarea { font-family: ui-monospace, monospace; font-size: 11px; resize: vertical; }
+.methods-actions { display: flex; gap: 6px; margin-top: 6px; }
+.methods-note { font-size: 12px; opacity: 0.75; }

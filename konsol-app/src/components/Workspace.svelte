@@ -527,7 +527,8 @@
               class="composer-chip effort-trigger"
               aria-expanded={consoleState.modelMenuOpen && effortOnly}
               aria-haspopup="dialog"
-              title="Select effort"
+              title={isWork ? "Select effort" : "This router has a fixed effort"}
+              disabled={!isWork}
               onclick={toggleEffortMenu}
             >
               <span class="composer-effort-label">Effort</span>
