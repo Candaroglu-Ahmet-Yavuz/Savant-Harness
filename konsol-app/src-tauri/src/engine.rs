@@ -51,6 +51,8 @@ pub struct ChatReply {
     pub ms: u64,
     /// What the model read from the open folder for this answer.
     pub files: Vec<String>,
+    /// Each Python program it ran in the sandbox, with its output.
+    pub runs: Vec<String>,
 }
 
 /// A tool request, assembled from the streamed pieces.
@@ -63,6 +65,27 @@ struct ToolCall {
 
 /// Rounds of reading before the model has to answer.
 const MAX_TOOL_ROUNDS: usize = 8;
+/// Python programs one answer may run.
+const MAX_PYTHON_CALLS: usize = 4;
+
+/// Run one `run_python` call: what the model gets back and what the user sees.
+fn run_python_tool(call: &ToolCall, left: &mut usize) -> (String, String) {
+    let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
+    let code = args["code"].as_str();
+    let output = match code {
+        _ if *left == 0 => "ERROR: Python is off or the per-answer call limit is reached.".to_string(),
+        None => "ERROR: code must be a string.".to_string(),
+        Some(code) => {
+            *left -= 1;
+            match harness_core::verify::run_chat_python(code) {
+                Ok(run) => format!("{}\n{}", if run.passed { "Exit: success" } else { "Exit: failed" }, run.output),
+                Err(e) => format!("ERROR: {e}"),
+            }
+        }
+    };
+    let shown = format!("{}\n\n--- output ---\n{output}", code.unwrap_or("(missing code)"));
+    (output, shown)
+}
 
 fn run_read_tool(root: &std::path::Path, call: &ToolCall) -> (String, String) {
     let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
@@ -525,6 +548,7 @@ pub fn send_chat_stream(
     messages: &[ChatMessage],
     max_tokens: u64,
     folder: Option<&std::path::Path>,
+    python: bool,
     on_delta: &mut dyn FnMut(&str),
 ) -> Result<ChatReply, String> {
     let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
@@ -534,17 +558,21 @@ pub fn send_chat_stream(
         _ => "high",
     };
     let mut turns = Vec::new();
-    if !system.trim().is_empty() {
+    let rule = if python { harness_core::verify::PYTHON_RULE } else { "" };
+    let system = [system.trim(), rule].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("\n\n");
+    if !system.is_empty() {
         turns.push(serde_json::json!({"role": "system", "content": system}));
     }
     turns.extend(messages.iter().map(|m| {
         let role = wire_role(&m.role);
         serde_json::json!({"role": role, "content": m.content})
     }));
-    let tools: Option<serde_json::Value> = folder
-        .map(|_| serde_json::from_str(harness_core::files::READ_TOOLS))
-        .transpose()
-        .map_err(|_| "Could not prepare the file tools.".to_string())?;
+    let mut read_tools: Vec<serde_json::Value> = Vec::new();
+    if folder.is_some() {
+        read_tools = serde_json::from_str(harness_core::files::READ_TOOLS).map_err(|_| "Could not prepare the file tools.".to_string())?;
+    }
+    let mut python_left = if python { MAX_PYTHON_CALLS } else { 0 };
+    let mut runs = Vec::new();
 
     let started = Instant::now();
     let mut total = ChatUsage::default();
@@ -555,8 +583,12 @@ pub fn send_chat_stream(
             "messages": turns, "stream": true, "stream_options": {"include_usage": true},
         });
         // The last round has no tools, so it must answer.
-        if let Some(tools) = tools.as_ref().filter(|_| round < MAX_TOOL_ROUNDS) {
-            body["tools"] = tools.clone();
+        let mut tools = read_tools.clone();
+        if python_left > 0 {
+            tools.push(harness_core::verify::chat_python_tool());
+        }
+        if round < MAX_TOOL_ROUNDS && !tools.is_empty() {
+            body["tools"] = serde_json::Value::Array(tools);
         }
         // What was said before reading and after it stays in separate paragraphs.
         let mut gap = !answer.is_empty();
@@ -574,7 +606,9 @@ pub fn send_chat_stream(
             answer.push_str("\n\n");
         }
         answer.push_str(&text);
-        let Some(root) = folder.filter(|_| !calls.is_empty() && round < MAX_TOOL_ROUNDS) else { break };
+        if calls.is_empty() || round == MAX_TOOL_ROUNDS || (folder.is_none() && !python) {
+            break;
+        }
         turns.push(serde_json::json!({
             "role": "assistant",
             "content": text,
@@ -583,15 +617,24 @@ pub fn send_chat_stream(
             })).collect::<Vec<_>>(),
         }));
         for call in &calls {
-            let (label, output) = run_read_tool(root, call);
-            files.push(label);
+            let output = if call.name == "run_python" {
+                let (output, shown) = run_python_tool(call, &mut python_left);
+                runs.push(shown);
+                output
+            } else if let Some(root) = folder {
+                let (label, output) = run_read_tool(root, call);
+                files.push(label);
+                output
+            } else {
+                "ERROR: No folder is open.".to_string()
+            };
             turns.push(serde_json::json!({"role": "tool", "tool_call_id": call.id, "content": output}));
         }
     }
     if answer.is_empty() {
-        return Err("The engine read the folder but gave no answer. Ask again.".to_string());
+        return Err("The engine used tools but gave no answer. Ask again.".to_string());
     }
-    Ok(ChatReply { text: answer, usage: total, ms: started.elapsed().as_millis() as u64, files })
+    Ok(ChatReply { text: answer, usage: total, ms: started.elapsed().as_millis() as u64, files, runs })
 }
 
 pub fn send_chat(
@@ -639,6 +682,7 @@ pub fn send_chat(
         },
         ms,
         files: Vec::new(),
+        runs: Vec::new(),
     })
 }
 
@@ -649,14 +693,14 @@ pub fn verify(effort_api: &str, system: &str, task: &str) -> Result<ChatReply, S
     let mut total = ChatUsage::default();
     let outcome = harness_core::verify::solve(task, 3, &mut |turns| {
         let messages: Vec<ChatMessage> = turns.iter().map(|(role, content)| ChatMessage { role: (*role).to_string(), content: content.clone() }).collect();
-        let reply = send_chat_stream(effort_api, system, &messages, 0, None, &mut |_| {})?;
+        let reply = send_chat_stream(effort_api, system, &messages, 0, None, false, &mut |_| {})?;
         total.prompt += reply.usage.prompt;
         total.completion += reply.usage.completion;
         total.cached += reply.usage.cached;
         total.reasoning += reply.usage.reasoning;
         Ok(reply.text)
     })?;
-    Ok(ChatReply { text: harness_core::verify::describe(&outcome), usage: total, ms: started.elapsed().as_millis() as u64, files: Vec::new() })
+    Ok(ChatReply { text: harness_core::verify::describe(&outcome), usage: total, ms: started.elapsed().as_millis() as u64, files: Vec::new(), runs: Vec::new() })
 }
 
 /// Unknown roles are sent as the user's; a system turn must stay one.
@@ -731,7 +775,7 @@ data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arg
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         std::fs::write(dir.join("notes/plan.txt"), "The code word is KEHRIBAR-42.").unwrap();
         let ask = [super::ChatMessage { role: "user".into(), content: "Look through the folder and tell me the code word written in it.".into() }];
-        let reply = super::send_chat_stream("low", "You can read the open folder with list_dir and read_file.", &ask, 0, Some(&dir), &mut |_| {}).unwrap();
+        let reply = super::send_chat_stream("low", "You can read the open folder with list_dir and read_file.", &ask, 0, Some(&dir), false, &mut |_| {}).unwrap();
         println!("files: {:?}\nanswer: {}", reply.files, reply.text);
         assert!(reply.files.iter().any(|f| f.contains("plan.txt")), "{:?}", reply.files);
         assert!(reply.text.contains("KEHRIBAR-42"), "{}", reply.text);
@@ -757,5 +801,20 @@ data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arg
     #[test]
     fn escapes_json() {
         assert_eq!(json_escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+    }
+}
+
+#[cfg(test)]
+mod python_tool {
+    use super::*;
+
+    #[test]
+    fn runs_the_program_shows_it_and_stops_at_the_limit() {
+        let call = ToolCall { id: "p".into(), name: "run_python".into(), args: r#"{"code":"print(6*7)"}"#.into() };
+        let mut left = 1;
+        let (output, shown) = run_python_tool(&call, &mut left);
+        assert!(output.starts_with("Exit: success") && output.contains("42"), "{output}");
+        assert!(shown.contains("print(6*7)") && shown.contains("42"));
+        assert!(run_python_tool(&call, &mut left).0.contains("limit"));
     }
 }

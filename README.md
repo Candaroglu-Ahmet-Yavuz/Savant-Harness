@@ -242,6 +242,12 @@ The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal 
 - `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 16 model calls.
 - `subq models` lists the 12 Work agents (`--area chat` for the Chat profiles).
 
+## Python tool (optional)
+
+Off by default. In `subq` type `/python on` (or add `--python` to `subq bench`); in the desktop app press **Python** under the message box in Work. The agent can then run its own programs, at most four per answer, and you see each program and its output.
+
+The program runs in a bubblewrap sandbox: no network, no home or project folder, a fresh process each time, time and memory limits, and no new processes or threads. It needs Linux with bubblewrap and libseccomp. Benchmark results made with it are labelled "with code execution" and are not compared with runs without it. Its effect on scores is not measured yet.
+
 ## Quick start
 
 Prerequisites: Rust, Node + pnpm, WebKitGTK 4.1, and a SubQ API key.

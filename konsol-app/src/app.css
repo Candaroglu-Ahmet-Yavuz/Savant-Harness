@@ -1418,7 +1418,7 @@ dialog::backdrop { background: var(--backdrop); }
 /* Work: the folder the agent may read */
 .folder-wrap { position: relative; }
 .folder-trigger.on { border-color: var(--text); }
-.check-trigger.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.check-trigger.on, .python-trigger.on { background: var(--text); color: var(--bg); border-color: var(--text); }
 .folder-pop {
   position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; width: 280px;
   display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border);
@@ -1429,6 +1429,8 @@ dialog::backdrop { background: var(--backdrop); }
 .folder-row button { padding: 5px 12px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
 .folder-pop p { font-size: 11px; color: var(--muted); }
 .folder-pop p.folder-error { color: var(--text); font-weight: 600; }
+.message-runs { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.message-runs pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-files { margin-top: 6px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* Themed dropdown (Select.svelte) */

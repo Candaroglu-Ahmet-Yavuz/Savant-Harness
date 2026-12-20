@@ -134,6 +134,8 @@ export interface ChatReply {
   ms: number;
   /** What was read from the opened folder. */
   files?: string[];
+  /** Python programs run for this reply, with their output. */
+  runs: string[];
 }
 
 export async function fetchEngineStatus(): Promise<EngineStatus> {
@@ -172,8 +174,10 @@ export async function sendChat(
   onDelta?: (piece: string) => void,
   // Work only: the opened folder the model may read.
   folder: string | null = null,
+  // Work only: let the model run Python in the sandbox.
+  python = false,
 ): Promise<ChatReply> {
-  const request = { area, model, effort, system, messages, maxTokens, folder };
+  const request = { area, model, effort, system, messages, maxTokens, folder, python };
   let channel: Channel<string> | undefined;
   if (onDelta) {
     channel = new Channel<string>();
@@ -195,6 +199,7 @@ export async function sendChat(
     },
     ms: num(raw.ms),
     files: Array.isArray(raw.files) ? raw.files.map(String) : [],
+    runs: Array.isArray(raw.runs) ? raw.runs.map(String) : [],
   };
 }
 
@@ -208,6 +213,7 @@ export async function verifyTask(model: string, effort: Effort, system: string, 
     usage: { prompt: num(usage.prompt), completion: num(usage.completion), cached: num(usage.cached), reasoning: num(usage.reasoning) },
     ms: num(raw.ms),
     files: [],
+    runs: [],
   };
 }
 

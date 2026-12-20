@@ -293,6 +293,12 @@
               {#if msg.files?.length}
                 <div class="message-files">{msg.files.join(" · ")}</div>
               {/if}
+              {#if msg.runs?.length}
+                <details class="message-runs">
+                  <summary>Python ran {msg.runs.length} time{msg.runs.length > 1 ? "s" : ""}</summary>
+                  {#each msg.runs as run}<pre>{run}</pre>{/each}
+                </details>
+              {/if}
               <div class="message-metrics">
                 {#if !consoleState.engineConnected}≈ {/if}in {fmtTok(msg.tokIn ?? 0)} · cache {fmtTok(msg.tokCacheRead ?? 0)} · out {fmtTok(msg.tokOut ?? 0)} · reasoning {fmtTok(msg.tokReason ?? 0)} · total {fmtTok((msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0))} tok · {fmtSecs(msg.ms ?? 0)} · {formatUsd(msgCost(msg))}
               </div>
@@ -537,6 +543,7 @@
             </button>
             {#if isWork}
               <FolderPicker />
+              <button type="button" class="composer-chip python-trigger" class:on={consoleState.workPython} aria-pressed={consoleState.workPython} title="Let the agent run Python in a sandbox (no network, no files) while it answers" onclick={() => (consoleState.workPython = !consoleState.workPython)}>Python</button>
               <button type="button" class="composer-chip check-trigger" class:on={consoleState.workCheck} aria-pressed={consoleState.workCheck} title="Run the code in a sandbox and fix it until the checks pass (Python)" onclick={() => (consoleState.workCheck = !consoleState.workCheck)}>Check</button>
             {/if}
           </div>

@@ -50,6 +50,8 @@ export interface MessageEntry {
   streaming?: boolean;
   /** What was read from the opened folder for this reply. */
   files?: string[];
+  /** Python run for this reply, with its output. */
+  runs?: string[];
   at?: number;
   ms?: number;
   tokIn?: number;
@@ -321,6 +323,8 @@ export const consoleState = $state({
   sidebarOpen: true,
   // Kept for this run only: the folder Work agents may read.
   workFolder: null as string | null,
+  /** Work: the model may run Python in the sandbox. Off until switched on. */
+  workPython: false,
   // Work: answer through the run-and-check loop.
   workCheck: false,
   sidebarWidth: Number(localStorage.getItem("savant-harness-sbw")) || 220,
@@ -585,7 +589,8 @@ function systemPromptFor(area: Area, modelId: string): string {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
   const folder = area === "work" ? consoleState.workFolder : null;
-  return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder)}`;
+  const python = area === "work" && consoleState.workPython;
+  return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder, python)}`;
 }
 
 // The desktop chat has no tool loop. If the model still answers with a raw
@@ -745,9 +750,13 @@ async function deliver(input: {
     };
     const folder = area === "work" ? consoleState.workFolder : null;
     const reads: string[] = [];
+    const runs: string[] = [];
+    const python = area === "work" && consoleState.workPython;
     const ask = async (system: string, messages: { role: string; content: string }[], onDelta?: (piece: string) => void) => {
-      const reply = await sendChat(area, modelId, effort, system, messages, 0, onDelta, folder);
+      // Python needs the tool loop, which only the streaming call has.
+      const reply = await sendChat(area, modelId, effort, system, messages, 0, onDelta ?? (python ? () => {} : undefined), folder, python);
       reads.push(...(reply.files ?? []));
+      runs.push(...(reply.runs ?? []));
       return reply;
     };
     try {
@@ -770,7 +779,7 @@ async function deliver(input: {
         });
       }
       // With an open folder the model has real tools, so there is nothing to talk it out of.
-      if (!folder && isRawToolCallJson(live.text)) {
+      if (!folder && !python && isRawToolCallJson(live.text)) {
         const retryMessages = [
           ...liveMessages,
           { role: "assistant", content: live.text },
@@ -811,6 +820,7 @@ async function deliver(input: {
         tokCacheRead: live.usage.cached,
         tokCacheWrite: 0,
         ...(reads.length > 0 ? { files: reads } : {}),
+        ...(runs.length > 0 ? { runs } : {}),
       };
       if (writing) Object.assign(writing, done, { streaming: false });
       else thread.messages.push(done);

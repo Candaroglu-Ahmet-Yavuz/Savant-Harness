@@ -95,6 +95,7 @@ async fn send_chat_stream(
     messages: Vec<engine::ChatMessage>,
     max_tokens: u64,
     folder: Option<String>,
+    python: Option<bool>,
     on_delta: tauri::ipc::Channel<String>,
 ) -> Result<engine::ChatReply, String> {
     if !catalog::profiles(area).iter().any(|profile| profile.id == model) {
@@ -111,8 +112,10 @@ async fn send_chat_stream(
         None => None,
     };
     let system = with_field_notes(area, &model, system, &messages);
+    // Python runs for Work only, and only when the user switched it on.
+    let python = python.unwrap_or(false) && area == Area::Work;
     tauri::async_runtime::spawn_blocking(move || {
-        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), &mut |piece| {
+        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), python, &mut |piece| {
             let _ = on_delta.send(piece.to_string());
         })
     })

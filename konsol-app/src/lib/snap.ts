@@ -118,6 +118,8 @@ function add(a: ChatReply, b: ChatReply): ChatReply {
       reasoning: a.usage.reasoning + b.usage.reasoning,
     },
     ms: a.ms + b.ms,
+    files: [...(a.files ?? []), ...(b.files ?? [])],
+    runs: [...a.runs, ...b.runs],
   };
 }
 

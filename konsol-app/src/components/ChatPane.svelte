@@ -127,6 +127,12 @@
           </div>
           <MessageBody text={msg.text} attachments={msg.attachments} />
           {#if msg.sender !== "user" && !msg.error && !msg.streaming}
+            {#if msg.runs?.length}
+              <details class="message-runs">
+                <summary>Python ran {msg.runs.length} time{msg.runs.length > 1 ? "s" : ""}</summary>
+                {#each msg.runs as run}<pre>{run}</pre>{/each}
+              </details>
+            {/if}
             <div class="message-metrics">
               {(msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0)} tok · {((msg.ms ?? 0) / 1000).toFixed(2)} s · {formatUsd(estimateCostUsd(msg.tokIn ?? 0, msg.tokCacheRead ?? 0, msg.tokOut ?? 0, msg.tokReason ?? 0))}
             </div>
