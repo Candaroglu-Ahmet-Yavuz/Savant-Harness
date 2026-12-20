@@ -28,6 +28,39 @@ Savant-Harness runs one engine, SubQ Savant 1.4. The agents are not separately t
 | Large files and long replies | Files are read in parts; long replies are streamed; a cut reply says so |
 | Router effort | Stark, Grand and Flash have a fixed effort; Work agents choose |
 
+## How a message reaches SUB-Q6.4-Robust
+
+```mermaid
+flowchart TD
+  Q[Message] --> M[Match it: exam question, task, management case, small talk]
+  M --> R[Router adds only what fits: one method file, up to two thinking cards, field notes]
+  R --> A[Analysis: what is asked, what is given, which source settles it]
+  A --> C[Coach: where do people slip on this kind of task? Do that check]
+  C --> S[Synthesis: score the options, gates first]
+  S --> F[Final check: if this is wrong, which reading error of mine was it?]
+  F --> O[Answer in the asked form]
+```
+
+| Part | The idea |
+|---|---|
+| Match first | An exam question is not a management crisis: the agent's management role applies only to management messages |
+| One procedure | Four overlapping method sections became one Analysis and Synthesis procedure |
+| Coach | A mentor knows where a task trips people; a coach makes the solver do the right step. It never supplies the answer |
+| Option scoring | An option that contradicts the question, breaks a condition or answers something else is out before any score; the rest get full, half or none per condition. No invented percentages |
+| Thinking methods (`shared/thinking-methods.json`) | Fourteen ways of reasoning, each with when to use it, its steps and where it goes wrong; at most two are attached to a message |
+| Field notes | Four short notes (real gases, feeding after surgery, confessional conflicts, firsthand knowledge) |
+
+## How we worked on it
+
+1. Ask hard questions in a clean chat, with nothing but the question and its options.
+2. Compare with the same engine without a harness, in another client.
+3. For each mistake, name what was missing: a fact, an instruction on when to use a fact, or an order of steps.
+4. Ask a second model to review the identity and the draft changes; take what holds, keep the owner's choices, and check its claims against the code.
+5. Wire the change in, run the tests, install, and ask again.
+6. Write down the result with its limits. A key that looks wrong is not taught.
+
+The retest of five hard questions is in the [success map](SUCCESS-MAP.md). The field notes were written from those questions, and the coach, the option scoring and the thinking methods are **not measured yet**. The next measurement is on unseen questions, with and without them.
+
 ## Results
 
 ### Coding, three sets of 20 hard Python tasks
@@ -53,7 +86,7 @@ Three MMLU-Pro mistakes led to new rules.
 - **Evidence law:** it applied the best evidence rule to testimony from firsthand perception. The first wording of the rule did not help; the answer stayed wrong. The rule was rewritten as an ordered test, and the conflicting instruction in the identity was resolved; asked again, the agent answered correctly (a retest of the same question, so a training result).
 - **Two questions** have doubtful keys (a history excerpt and a clinical nutrition case). We did not teach the agent to match them.
 
-Those first rules stated field facts. We replaced them with one general method that works in every field (principle, conditions, facts, open assumptions, the one deciding difference). Teaching the way of working, not the answers, is the rule from here on. The general method is not yet remeasured.
+Those first rules stated field facts. We replaced them with one general method that works in every field (principle, conditions, facts, open assumptions, the one deciding difference). Teaching the way of working, not the answers, is the rule from here on. The five questions were asked again later; see the success map.
 
 ## What we learned
 
@@ -68,5 +101,5 @@ Those first rules stated field facts. We replaced them with one general method t
 
 - Attach a file to a message.
 - Independent review of the changes.
-- Remove repetition between the identity, the system map and the method files.
+- Remove the remaining repetition between the identity and the method files.
 - A/B measurement on new questions, with and without the methods.
