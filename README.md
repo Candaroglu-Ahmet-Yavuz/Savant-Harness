@@ -14,13 +14,13 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 |---|---|---|---|---|---|---|---|
 | 1 | MMLU-Pro | **90%** | testing | testing | 80% | 60% | 10 |
 | 2 | Decisions | **100%** | testing | testing | 100% | 100% | 10 |
-| 3 | Python | 90% | 90% | 92.5% | 100% | - | 40 |
-| 4 | GPQA | testing | testing | testing | 90% | 90% | 10 |
-| 5 | AIME 2026 | testing | testing | testing | 100% | - | 15 |
-| 6 | BIG-Bench | testing | testing | testing | 100% | - | 10 |
-| 7 | ARC-AGI-2 | testing | testing | testing | 100% | - | 10 |
-| 8 | LiveCodeBench | testing | testing | testing | 100% | - | 10 |
-| 9 | LongBench v2 | testing | testing | testing | 80% | - | 10 |
+| 3 | Python | 92.5% | 90% | 92.5% | 100% | testing | 40 |
+| 4 | GPQA | testing | testing | testing | 90% | **90%** | 10 |
+| 5 | AIME 2026 | testing | testing | testing | 100% | testing | 15 |
+| 6 | BIG-Bench | testing | testing | testing | 100% | **100%** | 10 |
+| 7 | ARC-AGI-2 | testing | testing | testing | 100% | testing | 10 |
+| 8 | LiveCodeBench | testing | testing | testing | 100% | testing | 10 |
+| 9 | LongBench v2 | testing | testing | testing | 80% | **80%** | 10 |
 | 10 | **Average** | | | | **94.4%** | | |
 
 ### SUB-Q6.3
