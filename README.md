@@ -12,7 +12,7 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 
 | # | Benchmark | SUB-Q6.4-Robust | SUB-Q6.4-Zenith | SUB-Q6.4-Savant | Gemini 4 Carbon | SubQ Savant 1.4 | Questions |
 |---|---|---|---|---|---|---|---|
-| 1 | MMLU-Pro | **90%** | testing | 90% | 80% | 60% | 10 |
+| 1 | MMLU-Pro | **90%** | 90% | 90% | 80% | 60% | 10 |
 | 2 | Decisions | **100%** | testing | testing | 100% | 100% | 10 |
 | 3 | Python | 92.5% | 90% | 92.5% | 100% | testing | 40 |
 | 4 | GPQA | testing | testing | testing | 90% | **90%** | 10 |
