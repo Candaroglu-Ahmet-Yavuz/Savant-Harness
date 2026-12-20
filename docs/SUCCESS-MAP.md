@@ -55,6 +55,7 @@ flowchart LR
 | 2 | 6/10 | before any change |
 | 3 | 7/10 | after the first revision (training score) |
 | Evidence question alone | right | after the second revision |
+| 4, all ten in one message | 6/10 | general method only, no field facts: evidence right; gas pressure wrong again; one question (4953) newly wrong |
 
 The whole set has not been rerun since the second revision.
 

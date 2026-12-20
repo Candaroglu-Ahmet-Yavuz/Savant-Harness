@@ -12,6 +12,10 @@ The harness owns context management, profile selection, token and cost reporting
 
 The 24 profiles in this repository are harness profiles running on one real engine. They are not 24 separately trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
 
+## Contextmaxxing
+
+What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
+
 ## Why long context
 
 SubQ Savant 1.4 has a **4M-token context window** and a **128K maximum output**. Savant-Harness is built to use that window for whole-work evidence: contracts, incident logs, code trees, design documents, and prior decisions can stay in context together instead of being reduced to a few retrieved fragments.
