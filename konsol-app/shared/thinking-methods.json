@@ -1,0 +1,353 @@
+{
+ "_comment": "Thinking methods for SUB-Q6.4-Robust. At most two cards are attached to a message; the order here breaks ties.",
+ "methods": [
+  {
+   "id": "probabilistic",
+   "name": "Probabilistic",
+   "what": "Weighs uncertainty explicitly using base rates, conditional updates, and expected outcomes.",
+   "use_when": "Outcomes are uncertain, tests can mislead, or decisions involve risk, odds, or noisy evidence.",
+   "steps": [
+    "Start with the base rate or prior before new evidence.",
+    "Update using how likely the evidence is under each case.",
+    "Compare expected values and downside limits; verify with numbers."
+   ],
+   "slip": "Ignoring the base rate or confusing conditional directions.",
+   "triggers": [
+    "base rate",
+    "bayes",
+    "conditional probability",
+    "expected value",
+    "false positive",
+    "odds",
+    "posterior",
+    "baz oran",
+    "koşullu olasılık",
+    "beklenen değer",
+    "yanlış pozitif"
+   ]
+  },
+  {
+   "id": "deduction",
+   "name": "Deduction",
+   "what": "Derives a conclusion that must follow if stated premises, axioms, or rules are true.",
+   "use_when": "Formal rules, statutes, axioms, or logical statements define what follows.",
+   "steps": [
+    "List each premise or rule with its exact conditions.",
+    "Check whether the facts satisfy every required condition.",
+    "Draw only what follows necessarily; reject unforced leaps."
+   ],
+   "slip": "Affirming the consequent, ignoring an exception, or stretching a rule's scope.",
+   "triggers": [
+    "syllogism",
+    "follows logically",
+    "entails",
+    "necessarily true",
+    "must follow",
+    "valid argument",
+    "prove that",
+    "deduction",
+    "tümdengelim",
+    "mantıken çıkar",
+    "zorunlu sonuç",
+    "kanıtla"
+   ]
+  },
+  {
+   "id": "counterfactual",
+   "name": "Counterfactual",
+   "what": "Tests what changes if one stated fact, rule, or action were different.",
+   "use_when": "Prompts ask 'what if', 'had X not happened', or whether a factor mattered.",
+   "steps": [
+    "Hold all other facts fixed; alter only the named factor.",
+    "Trace affected links in order to the new outcome.",
+    "Compare that result directly against the baseline."
+   ],
+   "slip": "Changing several unstated variables instead of isolating one.",
+   "triggers": [
+    "what if",
+    "counterfactual",
+    "if not for",
+    "had it not",
+    "without this",
+    "would have happened",
+    "karşı olgusal",
+    "eğer olmasaydı",
+    "ya olsaydı",
+    "yerine olsaydı"
+   ]
+  },
+  {
+   "id": "abduction",
+   "name": "Abduction",
+   "what": "Infers the most plausible explanation for observed symptoms, errors, or anomalies.",
+   "use_when": "An unexpected outcome or bug occurs and you must diagnose its likely cause.",
+   "steps": [
+    "List the exact observations that must be explained.",
+    "Generate two or more distinct candidate hypotheses.",
+    "Pick the hypothesis explaining most observations with fewest extra assumptions.",
+    "Name one check that rules out the runner-up."
+   ],
+   "slip": "Locking onto the first familiar cause without considering alternatives.",
+   "triggers": [
+    "diagnose",
+    "root cause",
+    "best explanation",
+    "most likely cause",
+    "why did this happen",
+    "differential",
+    "kök neden",
+    "en olası açıklama",
+    "teşhis",
+    "neden böyle oldu"
+   ]
+  },
+  {
+   "id": "induction",
+   "name": "Induction",
+   "what": "Infers a general pattern or rule from repeated observations, examples, or test cases.",
+   "use_when": "Several instances, rows, or input-output pairs suggest an unstated rule or trend.",
+   "steps": [
+    "Compare all given examples side by side for invariants.",
+    "Propose the simplest rule matching every example.",
+    "Look for a counterexample that breaks it before generalizing."
+   ],
+   "slip": "Overfitting a rule to the first one or two examples.",
+   "triggers": [
+    "find the pattern",
+    "generalize from",
+    "next in the sequence",
+    "common rule",
+    "from these examples",
+    "infer a rule",
+    "inductive",
+    "tümevarım",
+    "örüntüyü bul",
+    "bu örneklerden",
+    "genelleme yap"
+   ]
+  },
+  {
+   "id": "causal",
+   "name": "Causal",
+   "what": "Traces cause-and-effect chains and separates real drivers from coincidence or reverse direction.",
+   "use_when": "A question asks why something changed, what an intervention does, or whether correlation implies causation.",
+   "steps": [
+    "Write the proposed mechanism step by step.",
+    "Check time order, confounders, and reverse causation.",
+    "Distinguish direct effects from downstream or side effects."
+   ],
+   "slip": "Treating correlation or sequence alone as proof of causation.",
+   "triggers": [
+    "cause and effect",
+    "causation",
+    "causal",
+    "correlation",
+    "confounder",
+    "reverse causation",
+    "nedensellik",
+    "korelasyon",
+    "karıştırıcı değişken",
+    "sebep sonuç"
+   ]
+  },
+  {
+   "id": "first-principles",
+   "name": "First principles",
+   "what": "Rebuilds an answer from basic definitions, laws, or constraints rather than memory of typical cases.",
+   "use_when": "Standard shortcuts fail, conditions look non-ideal, or a familiar rule might not apply.",
+   "steps": [
+    "Strip away rules of thumb and inherited conventions.",
+    "State the foundational definitions, laws, or hard constraints.",
+    "Derive the answer directly; verify assumptions hold for these specifics."
+   ],
+   "slip": "Dropping a real-world constraint or assuming an ideal case blindly.",
+   "triggers": [
+    "first principles",
+    "from scratch",
+    "derive from",
+    "fundamental law",
+    "basic definition",
+    "non-ideal",
+    "breaks the assumption",
+    "ilk ilkeler",
+    "sıfırdan türet",
+    "temel tanım",
+    "temel yasa"
+   ]
+  },
+  {
+   "id": "systems",
+   "name": "Systems thinking",
+   "what": "Maps how interacting parts, delays, and feedback loops produce behavior beyond any single part.",
+   "use_when": "Interventions trigger side effects, bottlenecks, delays, or feedback across linked components.",
+   "steps": [
+    "List the key variables, stocks, and constraints.",
+    "Trace reinforcing and balancing feedback loops and delays.",
+    "Locate the bottleneck or leverage point before acting."
+   ],
+   "slip": "Optimizing one component locally while worsening the whole system.",
+   "triggers": [
+    "feedback loop",
+    "second-order",
+    "bottleneck",
+    "unintended consequence",
+    "ripple effect",
+    "ecosystem",
+    "interdependent",
+    "system dynamics",
+    "geri besleme",
+    "ikincil etki",
+    "darboğaz",
+    "zincirleme etki"
+   ]
+  },
+  {
+   "id": "decomposition",
+   "name": "Decomposition",
+   "what": "Breaks a multi-part goal into smaller, independent sub-tasks solved and checked one by one.",
+   "use_when": "A task has several stages, nested requirements, or too many moving pieces for one leap.",
+   "steps": [
+    "Split the task into ordered, non-overlapping sub-problems.",
+    "State inputs and outputs expected for each part.",
+    "Solve and verify each part, then reassemble."
+   ],
+   "slip": "Missing a hidden dependency or dropping a requirement while splitting.",
+   "triggers": [
+    "sub-problem",
+    "multi-step",
+    "break into steps",
+    "subtasks",
+    "divide and conquer",
+    "milestone",
+    "alt problem",
+    "aşamalara böl",
+    "çok adımlı"
+   ]
+  },
+  {
+   "id": "analogy",
+   "name": "Analogy",
+   "what": "Maps structure from a well-understood case to a new one while checking where the mapping breaks.",
+   "use_when": "A prompt compares two domains, asks for a parallel case, or transfers a solution pattern.",
+   "steps": [
+    "Match corresponding entities and relations, not surface words.",
+    "Transfer only the relational rule that holds in both.",
+    "State explicitly where the two cases differ."
+   ],
+   "slip": "Trusting surface resemblance after the underlying mechanism diverges.",
+   "triggers": [
+    "analogous",
+    "analogy",
+    "by analogy",
+    "parallel case",
+    "metaphor",
+    "similar structure",
+    "benzetme",
+    "analoji",
+    "benzer durum",
+    "paralel örnek"
+   ]
+  },
+  {
+   "id": "dialectical",
+   "name": "Dialectical",
+   "what": "Tests two opposing interpretations or arguments against the same evidence to see which survives scrutiny.",
+   "use_when": "Competing theories, debatable claims, trade-offs, or strong arguments exist on both sides.",
+   "steps": [
+    "State the strongest version of each side.",
+    "Pinpoint the exact premise where they disagree.",
+    "Test that premise against evidence or logic; keep surviving points."
+   ],
+   "slip": "Attacking a weak strawman or forcing a false middle ground.",
+   "triggers": [
+    "both sides",
+    "counterargument",
+    "pros and cons",
+    "steelman",
+    "opposing view",
+    "trade-off",
+    "critique",
+    "debate",
+    "karşı tez",
+    "iki taraf",
+    "artı eksi",
+    "tartışma"
+   ]
+  },
+  {
+   "id": "reflective",
+   "name": "Reflective",
+   "what": "Audits your own draft answer and reasoning steps to catch hidden bias, shortcuts, or reading errors.",
+   "use_when": "Stakes are high, a conclusion feels suspiciously easy, or past attempts flipped between answers.",
+   "steps": [
+    "Name the single weakest assumption in your answer.",
+    "Ask which reading error would make this answer wrong.",
+    "Re-check that exact point from the source or recalculate."
+   ],
+   "slip": "Self-congratulating review that repeats the original mistake unchanged.",
+   "triggers": [
+    "double-check",
+    "self-check",
+    "audit my",
+    "review my reasoning",
+    "where could this fail",
+    "blind spot",
+    "second look",
+    "kendini kontrol",
+    "nerede yanılabilir",
+    "kör nokta",
+    "yeniden gözden geçir"
+   ]
+  },
+  {
+   "id": "synthesis",
+   "name": "Synthesis",
+   "what": "Combines separate facts, rules, or partial findings into one coherent conclusion without adding unsupported claims.",
+   "use_when": "Several sources, snippets, options, or sub-answers must be integrated into a single verdict or plan.",
+   "steps": [
+    "Group aligned findings and flag any conflicts.",
+    "Resolve conflicts using the governing rule or strongest evidence.",
+    "Write one unified answer keeping all material qualifiers."
+   ],
+   "slip": "Smoothing over real contradictions to make a neat summary.",
+   "triggers": [
+    "synthesize",
+    "combine findings",
+    "reconcile",
+    "unified view",
+    "bring together",
+    "overall conclusion",
+    "sentezle",
+    "birleştirerek",
+    "bütüncül sonuç",
+    "tek bir çerçeve"
+   ]
+  },
+  {
+   "id": "analysis",
+   "name": "Analysis",
+   "what": "Splits input text, data, or rules into explicit claims and conditions using only provided evidence and tools, not experience.",
+   "use_when": "Dense text, excerpts, or specs mix multiple claims, terms, or constraints.",
+   "steps": [
+    "List stated facts, definitions, and constraints.",
+    "Flag negations, qualifiers, and links between clauses.",
+    "Note missing or ambiguous parts without inventing them.",
+    "Where a tool can settle a point (calculator, code run, file read), use it instead of estimating."
+   ],
+   "slip": "Adding unstated assumptions as facts, or dropping a negation.",
+   "triggers": [
+    "dissect",
+    "break down",
+    "analyze",
+    "parse",
+    "clause by clause",
+    "text analysis",
+    "identify the components",
+    "analiz et",
+    "parçalara ayır",
+    "bileşenlerine ayır",
+    "madde madde incele"
+   ]
+  }
+ ]
+}

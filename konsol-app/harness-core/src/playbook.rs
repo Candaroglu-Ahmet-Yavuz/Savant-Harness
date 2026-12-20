@@ -104,24 +104,51 @@ pub fn notes_for(model: &str, message: &str) -> Option<String> {
 }
 
 fn notes_from(dir: Option<&Path>, model: &str, message: &str) -> Option<String> {
-    if model == METHOD_AGENT {
-        let lower = message.to_lowercase();
-        let tokens = tokens(&lower);
-        let best = methods(dir)
-            .into_iter()
-            .map(|m| (2 * matches(header(&m.text, "strong"), &lower, &tokens) + matches(header(&m.text, "weak"), &lower, &tokens), m))
-            .filter(|(score, _)| *score >= 2)
-            .max_by_key(|(score, _)| *score);
-        if let Some((_, method)) = best {
-            // The method shapes the work, the system map adds the field: both go.
-            let method = format!("## Method for this message\n{}", body(&method.text));
-            return Some(match select(message) {
-                Some(field) => format!("{method}\n\n{field}"),
-                None => method,
-            });
-        }
+    if model != METHOD_AGENT {
+        return select(message);
     }
-    select(message)
+    let lower = message.to_lowercase();
+    let tokens = tokens(&lower);
+    let method = methods(dir)
+        .into_iter()
+        .map(|m| (2 * matches(header(&m.text, "strong"), &lower, &tokens) + matches(header(&m.text, "weak"), &lower, &tokens), m))
+        .filter(|(score, _)| *score >= 2)
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, m)| format!("## Method for this message\n{}", body(&m.text)));
+    // The method file shapes the work, the thinking cards the reasoning, the system map adds the field.
+    let parts: Vec<String> = [method, thinking(message), select(message)].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+fn library() -> &'static Value {
+    static LIBRARY: OnceLock<Value> = OnceLock::new();
+    LIBRARY.get_or_init(|| serde_json::from_str(include_str!("../../shared/thinking-methods.json")).expect("thinking-methods.json is valid"))
+}
+
+/// At most two thinking-method cards for the words of the message.
+/// The file order breaks ties: the narrower methods come first.
+fn thinking(message: &str) -> Option<String> {
+    let text = message.to_lowercase();
+    let tokens = tokens(&text);
+    let mut hits: Vec<(usize, &Value)> = library()["methods"]
+        .as_array()?
+        .iter()
+        .map(|m| {
+            let score = words(&m["triggers"]).filter(|k| found(k, &text, &tokens)).map(|k| 1 + usize::from(k.contains(' '))).sum();
+            (score, m)
+        })
+        .filter(|(score, _)| *score > 0)
+        .collect();
+    hits.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    let cards: Vec<String> = hits
+        .iter()
+        .take(2)
+        .map(|(_, m)| {
+            let field = |key: &str| m[key].as_str().unwrap_or_default();
+            format!("{}: {}\nSteps: {}\nSlip: {}", field("name"), field("what"), words(&m["steps"]).collect::<Vec<_>>().join(" "), field("slip"))
+        })
+        .collect();
+    (!cards.is_empty()).then(|| format!("## Thinking method for this message\n{}", cards.join("\n\n")))
 }
 
 fn tokens(text: &str) -> HashSet<&str> {
@@ -223,5 +250,34 @@ mod both_notes {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(notes.starts_with("## Method for this message"));
         assert!(notes.ends_with(&field));
+    }
+}
+
+#[cfg(test)]
+mod thinking_cards {
+    use super::*;
+
+    #[test]
+    fn every_method_is_complete_and_matches_its_own_triggers() {
+        let all = library()["methods"].as_array().unwrap();
+        assert_eq!(all.len(), 14);
+        for m in all {
+            assert!(["id", "name", "what", "use_when", "slip"].iter().all(|k| m[*k].as_str().is_some_and(|v| !v.is_empty())));
+            assert!(words(&m["steps"]).count() >= 3);
+            for trigger in words(&m["triggers"]) {
+                assert_eq!(trigger, trigger.to_lowercase());
+                assert!(thinking(&format!("x {trigger} x")).is_some(), "{trigger}");
+            }
+        }
+    }
+
+    #[test]
+    fn at_most_two_cards_and_none_for_a_greeting() {
+        assert!(thinking("Hello, how are you?").is_none());
+        let many = thinking("What if the base rate differs? Diagnose the root cause and give both sides.").unwrap();
+        assert_eq!(many.matches("\nSteps: ").count(), 2);
+        let notes = notes_from(None, METHOD_AGENT, "Find the root cause of this failure.").unwrap();
+        assert!(notes.contains("Abduction:"));
+        assert!(!notes_from(None, "SUB-Q6.4-Zenith", "Find the root cause of this failure.").unwrap_or_default().contains("Thinking method"));
     }
 }

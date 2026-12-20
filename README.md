@@ -18,6 +18,19 @@ The 24 profiles in this repository are harness profiles running on one real engi
 
 Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a picture, not a claim about consciousness). What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
 
+### What we develop, and what we measured
+
+We develop contextmaxxing on one fixed engine: agent identities, a coach that names the usual slip of a task, gated scoring of answer options, fourteen thinking methods attached only when a message calls for them, and a run-and-check loop for code.
+
+| Test | Savant-Harness | Compared with |
+|---|---|---|
+| Facts hidden in documents of about 100 thousand to 3 million tokens | **100%** (10 of 10 at all five sizes) | no other model measured |
+| Python coding, sets 1 and 2, SUB-Q6.1-Savant | **95%** (38 of 40) | Muse Wonder 1.0: 85% |
+| Python coding, set 3, SUB-Q6.4-Zenith | **100%** (20 of 20) | Gemini 4 Carbon: not run on this set |
+| Five hard questions asked again, SUB-Q6.4-Robust | **80%** (4 of 5) | same engine without a harness: 20%, 0%, 0% |
+
+These are our strongest rows. Read the conditions with the numbers: in the coding sets our agents ran at effort Max and the compared models at High, and some compared models scored higher than our agents. The five questions were studied before the retest, so that row shows mistakes corrected, not general gain. All questions, conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
+
 ## Why long context
 
 SubQ Savant 1.4 has a **4M-token context window** and a **128K maximum output**. Savant-Harness is built to use that window for whole-work evidence: contracts, incident logs, code trees, design documents, and prior decisions can stay in context together instead of being reduced to a few retrieved fragments.
