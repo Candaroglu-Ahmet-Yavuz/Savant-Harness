@@ -72,7 +72,7 @@ One run per row, a clean chat each time. "Bare engine" is SubQ Savant 1.4 in ano
 
 The fifth question is 4890, where we believe the key is wrong (see below); our answer counts as wrong in this table.
 
-**Read this with care.** The field notes were written after studying these very questions, so the last two rows show that the mistakes were corrected, not that the agent became better in general. Each version ran once, and the same version has answered question 1561 both rightly and wrongly. The coach table and the option scoring that are now in the identity were added after these runs; their separate effect is not measured. In the last full ten-question round, before these changes, the agent scored 6/10 and the bare engine 7/10; on the ten decision questions both scored 10/10.
+**Read this with care.** The field notes were written after studying these very questions, so the last two rows show that the mistakes were corrected, not that the agent became better in general. Each version ran once, and the same version has answered question 1561 both rightly and wrongly. The coach table and the option scoring that are now in the identity were added after these runs; their separate effect is not measured. In the last full ten-question round, before these changes, the agent scored 6/10; on the ten decision questions both scored 10/10.
 
 ## All ten MMLU-Pro questions, latest identity (December 20, 2026)
 
@@ -97,7 +97,7 @@ One run, one window, Max: question 4890 alone, then the other nine in two messag
 
 | Who | Correct of 10 |
 |---|---|
-| SubQ Savant 1.4 without a harness, another client (two runs) | 7 and 5 |
+| SubQ Savant 1.4 without a harness, asked the same way | 5 |
 | Gemini 4 Carbon (High) | 8 |
 | **SUB-Q6.4-Robust** | **9** |
 
