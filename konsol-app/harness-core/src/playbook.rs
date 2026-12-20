@@ -97,8 +97,8 @@ pub fn reset(dir: &Path, name: &str) -> Result<(), String> {
     }
 }
 
-/// What to add to the system prompt for this message: Robust gets its method
-/// file when one fits, every other case gets the short notes of the system map.
+/// What to add to the system prompt for this message: the short notes of the
+/// system map, and for Robust also the method file that fits.
 pub fn notes_for(model: &str, message: &str) -> Option<String> {
     notes_from(user_dir().as_deref(), model, message)
 }
@@ -113,7 +113,12 @@ fn notes_from(dir: Option<&Path>, model: &str, message: &str) -> Option<String> 
             .filter(|(score, _)| *score >= 2)
             .max_by_key(|(score, _)| *score);
         if let Some((_, method)) = best {
-            return Some(format!("## Method for this message\n{}", body(&method.text)));
+            // The method shapes the work, the system map adds the field: both go.
+            let method = format!("## Method for this message\n{}", body(&method.text));
+            return Some(match select(message) {
+                Some(field) => format!("{method}\n\n{field}"),
+                None => method,
+            });
         }
     }
     select(message)
@@ -200,5 +205,23 @@ mod tests {
     fn small_talk_gets_nothing() {
         assert_eq!(select("Hazır mısın?"), None);
         assert_eq!(select("Thanks, that was a good answer."), None);
+    }
+}
+
+#[cfg(test)]
+mod both_notes {
+    use super::*;
+
+    #[test]
+    fn robust_gets_the_method_and_the_field_notes() {
+        let dir = std::env::temp_dir().join(format!("savant-both-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("zzz-test.md"), "strong: qqzzqq\nweak: \n\nDo the test step.").unwrap();
+        let message = "qqzzqq algebra polynomial quadratic inequality";
+        let field = select(message).expect("a field of the system map matches");
+        let notes = notes_from(Some(&dir), METHOD_AGENT, message).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(notes.starts_with("## Method for this message"));
+        assert!(notes.ends_with(&field));
     }
 }

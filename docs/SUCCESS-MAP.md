@@ -45,7 +45,7 @@ flowchart LR
 | Question | Our answers | Key | Why we did not teach the key |
 |---|---|---|---|
 | 4890, excerpt on predestination | G every time | E | The excerpt is about election and predestination, not about church corruption |
-| 6503, nutrition after surgery with ileus | F, D, F, F | C | Debatable: guidelines prefer the gut when it can be used, but the case states ileus and no feeding tube in place |
+| 6503, nutrition after surgery with ileus | F, D, F, F | C | First judged debatable; a later field note on feeding through the small intestine led to the keyed answer |
 
 ## MMLU-Pro, ten questions
 
@@ -59,9 +59,24 @@ flowchart LR
 
 The whole set has not been rerun since the second revision.
 
+## Five hard questions, asked again (December 20, 2026)
+
+One run per row, a clean chat each time. "Bare engine" is SubQ Savant 1.4 in another client, without any Savant-Harness identity.
+
+| Version | 1561 law | 3832 chemistry | 6503 nutrition | 4953 history | Correct of 5 |
+|---|---|---|---|---|---|
+| Bare engine, three runs | wrong, wrong, wrong | wrong, wrong, wrong | wrong, wrong, wrong | right, wrong, wrong | 1, 0, 0 |
+| Previous identity, two runs | right, wrong | right, wrong | wrong, wrong | wrong, right | 2, 1 |
+| With four field notes | wrong | right | right | right | 3 |
+| Merged identity with field notes | **right** | **right** | **right** | **right** | **4** |
+
+The fifth question is 4890, where we believe the key is wrong (see below); our answer counts as wrong in this table.
+
+**Read this with care.** The field notes were written after studying these very questions, so the last two rows show that the mistakes were corrected, not that the agent became better in general. Each version ran once, and the same version has answered question 1561 both rightly and wrongly. The coach table and the option scoring that are now in the identity were added after these runs and are not measured yet. In the last full ten-question round, before these changes, the agent scored 6/10 and the bare engine 7/10; on the ten decision questions both scored 10/10.
+
 ## What changed after these
 
-The first fixes stated field facts (a rule of evidence, a gas law, a feeding choice). That teaches answers, not a way of working, so they were replaced by one general method: find what decides the question, name the principle and its conditions, check that they hold, state open assumptions, separate close options by one fact. **The results above were obtained with the field-specific wording and have not been remeasured with the general method.**
+The first fixes stated field facts (a rule of evidence, a gas law, a feeding choice). That teaches answers, not a way of working, so they were replaced by one general method: find what decides the question, name the principle and its conditions, check that they hold, state open assumptions, separate close options by one fact. **The results under Solved were obtained with the field-specific wording.** Later, four short field notes were put back into the identity at the project owner's request, next to the general method.
 
 ## A behaviour we saw
 
