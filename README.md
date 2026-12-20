@@ -14,7 +14,9 @@ The 24 profiles in this repository are harness profiles running on one real engi
 
 ## Contextmaxxing
 
-What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
+![Conscious agents (Vertex, Zenith, Robust, Savant) over a subconscious engine (SubQuadratic)](docs/images/conscious-subconscious.jpg)
+
+Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a picture, not a claim about consciousness). What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
 
 ## Why long context
 

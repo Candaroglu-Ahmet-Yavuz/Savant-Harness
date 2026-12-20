@@ -2,6 +2,17 @@
 
 What the engine sees decides what it answers. We work on two sides of that: how much of the real material it sees, and what it is told about how to work on it.
 
+## Conscious and subconscious
+
+![Conscious agents (Vertex, Zenith, Robust, Savant) over a subconscious engine (SubQuadratic)](images/conscious-subconscious.jpg)
+
+This is how we think about the system. It is a picture, not a claim that any model is conscious.
+
+- **Subconscious: SubQ Savant 1.4.** What it knows and can do, the same under every agent. We do not change it.
+- **Conscious: the agents** (Vertex, Zenith, Robust, Savant). What is attended to and in what order: identity, method, the material in context, and the check before an answer is given.
+
+Contextmaxxing, for us, is developing the conscious side: the same engine answers differently when it is told how to look, and is given all there is to look at.
+
 ## 1. Use of long context
 
 SubQ Savant 1.4 has a 4M-token window. Savant-Harness is built to send whole bodies of evidence instead of fragments: document sets, a code folder the agent can read, earlier decisions.
