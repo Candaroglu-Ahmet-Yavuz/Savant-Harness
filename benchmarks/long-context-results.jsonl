@@ -1,0 +1,5 @@
+{"asked_tokens": 100000, "prompt_tokens": 106207, "seed": 20361220, "effort": "max", "correct": 10, "questions": 10, "wrong": [], "seconds": 18.5}
+{"asked_tokens": 500000, "prompt_tokens": 529577, "seed": 20761220, "effort": "max", "correct": 10, "questions": 10, "wrong": [], "seconds": 30.1}
+{"asked_tokens": 1000000, "prompt_tokens": 1058611, "seed": 21261220, "effort": "max", "correct": 10, "questions": 10, "wrong": [], "seconds": 33.2}
+{"asked_tokens": 2000000, "prompt_tokens": 2116521, "seed": 22261220, "effort": "max", "correct": 10, "questions": 10, "wrong": [], "seconds": 65.7}
+{"asked_tokens": 3000000, "prompt_tokens": 3175496, "seed": 23261220, "effort": "max", "correct": 10, "questions": 10, "wrong": [], "seconds": 96.1}

@@ -41,9 +41,33 @@ Muse's set 3 file had one missing closing quote; it was added, the code unchange
 | SUB-Q6.1-Robust | Muse Wonder 1.0 | **19/20** (n14) | **17/20** (m03, m09, m16) | - |
 | SUB-Q6.1-Vertex | Muse Wonder 1.0 | **20/20** | **17/20** (m01, m03, m16) | - |
 
+## MMLU-Pro subset and decision questions (December 20, 2026)
+
+Ten questions from [TIGER-Lab/MMLU-Pro](https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro) (tagged MIT on the dataset page), in [`mmlu-pro-10.jsonl`](mmlu-pro-10.jsonl), and ten decision questions of our own, in [`decisions-10.jsonl`](decisions-10.jsonl). The recorded answers of every run are in [`answers/`](answers/). Recount any score without calling a model:
+
+```bash
+subq bench benchmarks/mmlu-pro-10.jsonl --answers benchmarks/answers/mmlu-pro-10.robust-latest.jsonl
+```
+
+| Answers file | What it is | MMLU-Pro | Decisions |
+|---|---|---|---|
+| `robust-latest` | SUB-Q6.4-Robust, identity and router of commit `4c33b55`, Max, two messages of five, a score asked per option | 8/10 | - |
+| `robust-earlier`, `robust` | SUB-Q6.4-Robust earlier the same day, two messages of five | 6/10 | 10/10 |
+| `bare-engine` | SubQ Savant 1.4 without a harness identity, in another client | 7/10 | 10/10 |
+| `gemini-4-carbon` | Gemini 4 Carbon, High, in its own agent | 8/10 | 10/10 |
+
+Ask a set yourself with `subq bench benchmarks/mmlu-pro-10.jsonl --once --as SUB-Q6.4-Robust`. That sends one question per request, which is not how the recorded runs were asked, and the engine answers the same question differently from run to run, so expect some difference.
+
+Read with care:
+- Five of the ten MMLU-Pro questions (1561, 3832, 6503, 4953, 4890) were studied before the latest run, and notes in the identity were written from them.
+- We believe the key of 4890 is wrong (the excerpt is about election and predestination; the key names church corruption). It stays as published, so our answer counts as wrong.
+- Ten questions is very small: one question is 10%.
+
 ## Long documents (Max)
 
-Ten facts hidden in generated documents from about 100 thousand to 3 million tokens: 10 of 10 found at all 5 sizes. The compared models were not measured on this.
+Ten facts hidden in generated logs from about 100 thousand to 3 million tokens (single facts, two-step links, latest value, counting, order): 10 of 10 at all 5 sizes, up to 3,175,496 prompt tokens. The engine was called directly, without an agent identity, and no other model was measured. The logs are repetitive generated text, so this shows recall over length, not understanding of real documents.
+
+Run it with your own key in the system keyring: `python3 benchmarks/long_context.py 100000 500000 1000000 2000000 3000000`. Recorded results: [`long-context-results.jsonl`](long-context-results.jsonl).
 
 ## Reproduce
 
