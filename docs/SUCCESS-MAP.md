@@ -97,7 +97,7 @@ One run, one window, Max: question 4890 alone, then the other nine in two messag
 
 | Who | Correct of 10 |
 |---|---|
-| SubQ Savant 1.4 without a harness, another client | 7 |
+| SubQ Savant 1.4 without a harness, another client (two runs) | 7 and 5 |
 | Gemini 4 Carbon (High) | 8 |
 | **SUB-Q6.4-Robust** | **9** |
 
