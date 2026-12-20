@@ -8,6 +8,8 @@
 
 We develop contextmaxxing on one fixed engine: agent identities, a coach that names the usual slip of a task, gated scoring of answer options, fourteen thinking methods attached only when a message calls for them, and a run-and-check loop for code.
 
+### SUB-Q6.4
+
 | Benchmark | SUB-Q6.4-Robust | SUB-Q6.4-Zenith | SUB-Q6.4-Savant | Gemini 4 Carbon | SubQ Savant 1.4 |
 |---|---|---|---|---|---|
 | MMLU-Pro (10 questions) | **90%** (9/10) | testing | testing | 80% (8/10) | 50% (5/10) |
@@ -16,9 +18,39 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 | Python coding, set 3 (20 tasks) | 90% (18/20) | 100% (20/20) | 95% (19/20) | not run | - |
 | Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | testing | testing | testing | - | 100% (10/10 at every size) |
 
-`testing` means our agent is being tested and has no score yet; `-` means not measured. SUB-Q6.4 agents and SubQ Savant 1.4 ran at effort Max, Gemini 4 Carbon at High. SubQ Savant 1.4 is the engine alone, without a harness identity. Our agents are also being tested on GPQA, AIME, ARC-AGI-2, LiveCodeBench and LongBench v2, which have no scores yet.
+### SUB-Q6.3
 
-Read the conditions with the numbers. Each score is one run. Ten questions are too few to rank models: one question is ten points. Five of the ten MMLU-Pro questions were studied before the run, and instructions in the Robust identity were written while studying them, so that row shows mistakes corrected more than general gain. The coding scores were made with the agent identities as they were then, before the coach and the thinking methods. In the coding sets Gemini 4 Carbon scored higher than our agents. You can check the scores yourself: the questions, the recorded answers and the commands to recount them are in [benchmarks](benchmarks/). All conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
+| Benchmark | SUB-Q6.3-Zenith | SUB-Q6.3-Savant | SUB-Q6.3-Vertex | Claude Opus 5.5 | SubQ Savant 1.4 |
+|---|---|---|---|---|---|
+| MMLU-Pro (10 questions) | testing | testing | testing | - | 50% (5/10) |
+| Decisions under rules (10 questions) | testing | testing | testing | - | 100% (10/10) |
+| Python coding, sets 1 and 2 (40 tasks) | 95% (38/40) | 95% (38/40) | 92.5% (37/40) | 97.5% (39/40) | - |
+| Python coding, set 3 (20 tasks) | testing | testing | testing | 100% (20/20) | - |
+| Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | testing | testing | testing | - | 100% (10/10 at every size) |
+
+### SUB-Q6.2
+
+| Benchmark | SUB-Q6.2-Robust | SUB-Q6.2-Zenith | SUB-Q6.2-Vertex | GPT-6.2 Sol | SubQ Savant 1.4 |
+|---|---|---|---|---|---|
+| MMLU-Pro (10 questions) | testing | testing | testing | - | 50% (5/10) |
+| Decisions under rules (10 questions) | testing | testing | testing | - | 100% (10/10) |
+| Python coding, sets 1 and 2 (40 tasks) | 87.5% (35/40) | 92.5% (37/40) | 92.5% (37/40) | 92.5% (37/40) | - |
+| Python coding, set 3 (20 tasks) | testing | testing | testing | wrote the set | - |
+| Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | testing | testing | testing | - | 100% (10/10 at every size) |
+
+### SUB-Q6.1
+
+| Benchmark | SUB-Q6.1-Robust | SUB-Q6.1-Savant | SUB-Q6.1-Vertex | Muse Wonder 1.0 | SubQ Savant 1.4 |
+|---|---|---|---|---|---|
+| MMLU-Pro (10 questions) | testing | testing | testing | - | 50% (5/10) |
+| Decisions under rules (10 questions) | testing | testing | testing | - | 100% (10/10) |
+| Python coding, sets 1 and 2 (40 tasks) | 90% (36/40) | 95% (38/40) | 92.5% (37/40) | 85% (34/40) | - |
+| Python coding, set 3 (20 tasks) | testing | testing | testing | 95% (19/20) | - |
+| Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | testing | testing | testing | - | 100% (10/10 at every size) |
+
+`testing` means our agent is being tested and has no score yet; `-` means not measured. Our agents and SubQ Savant 1.4 ran at effort Max, the compared models at High. SubQ Savant 1.4 is the engine alone, without a harness identity. Our agents are also being tested on GPQA, AIME, ARC-AGI-2, LiveCodeBench and LongBench v2, which have no scores yet.
+
+Read the conditions with the numbers. Each score is one run. Ten questions are too few to rank models: one question is ten points. Five of the ten MMLU-Pro questions were studied before the run, and instructions in the Robust identity were written while studying them, so that row shows mistakes corrected more than general gain. The coding scores were made with the agent identities as they were then, before the coach and the thinking methods. In the coding rows of 6.4, 6.3 and 6.2 the compared model scored equal to or higher than our agents; in 6.1 our agents scored higher than Muse Wonder 1.0. You can check the scores yourself: the questions, the recorded answers and the commands to recount them are in [benchmarks](benchmarks/). All conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
 
 ## What it is
 
