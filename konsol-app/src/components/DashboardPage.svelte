@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { consoleState, readUsage, type UsageRecord } from "../lib/store.svelte";
+  import Select from "./Select.svelte";
+  import { effortLabel, type Effort } from "../lib/catalog";
 
   // ---------- Veri ----------
   let records: UsageRecord[] = $state(readUsage());
@@ -20,6 +22,7 @@
   const fmt = (n: number) => nf.format(Math.round(n));
   const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : fmt(n));
   const mins = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : ms < 3_600_000 ? `${fmt(ms / 60_000)}m` : `${(ms / 3_600_000).toFixed(1)}h`);
+  const effortName = (e?: string) => (e ? effortLabel(e as Effort) : "—");
   const tok = (r: UsageRecord) => r.tokIn + r.tokOut + r.tokReason;
   const DAY = 86_400_000;
   const sod = (ts: number) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -29,7 +32,12 @@
   let range: 7 | 30 | 90 | 0 = $state(30);
   let areaF: "all" | "chat" | "work" = $state("all");
   let modelF = $state("all");
-  const models = $derived([...new Set(records.map((r) => r.model))].sort());
+  // Every profile, used or not, plus anything only the records know about.
+  const models = $derived([...new Set([
+    ...consoleState.profiles.chat.map((p) => p.id),
+    ...consoleState.profiles.work.map((p) => p.id),
+    ...records.map((r) => r.model),
+  ])].sort());
   const view = $derived(records.filter((r) =>
     (range === 0 || r.at >= sod(Date.now()) - (range - 1) * DAY) &&
     (areaF === "all" || r.area === areaF) &&
@@ -56,9 +64,17 @@
   }
   const byModel = $derived(group((r) => r.model));
   const byProject = $derived(group((r) => r.project));
-  const byEffort = $derived(group((r) => r.effort ?? "—"));
+  const byEffort = $derived(group((r) => effortName(r.effort)));
   const byArea = $derived(group((r) => (r.area === "work" ? "Work" : "Chat")));
   const topModel = $derived(byModel[0]?.name ?? "—");
+  // The table lists the unused profiles too, under the used ones.
+  const modelRows = $derived([
+    ...byModel,
+    ...models
+      .filter((name) => (modelF === "all" || name === modelF) && !byModel.some((g) => g.name === name))
+      .filter((name) => areaF === "all" || consoleState.profiles[areaF].some((p) => p.id === name))
+      .map((name) => ({ name, calls: 0, tokens: 0, tin: 0, tout: 0, active: 0, ms: 0, last: 0 })),
+  ]);
 
   // ---------- Günlük yığılmış çubuk ----------
   const days = $derived.by(() => {
@@ -108,9 +124,11 @@
   const PAGE = 50;
   const rows = $derived.by(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? view.filter((r) => `${r.model} ${r.effort ?? ""} ${r.project} ${r.area}`.toLowerCase().includes(s)) : [...view];
+    const list = s ? view.filter((r) => `${r.model} ${effortName(r.effort)} ${r.project} ${r.area}`.toLowerCase().includes(s)) : [...view];
     list.sort((a, b) => {
-      const x = (a as unknown as Record<string, unknown>)[sortCol] ?? "", y = (b as unknown as Record<string, unknown>)[sortCol] ?? "";
+      // Effort sorts by strength (Low, High, Max), not by its stored name.
+      const value = (r: UsageRecord) => (sortCol === "effort" ? ["Light", "Medium", "High"].indexOf(r.effort ?? "") : (r as unknown as Record<string, unknown>)[sortCol] ?? "");
+      const x = value(a), y = value(b);
       return (x > y ? 1 : x < y ? -1 : 0) * sortDir;
     });
     return list;
@@ -120,7 +138,7 @@
   function sortBy(c: Col) { if (sortCol === c) sortDir = sortDir === 1 ? -1 : 1; else { sortCol = c; sortDir = c === "at" ? -1 : 1; } }
   function exportCsv() {
     const head = ["time", "model", "effort", "area", "project", "input", "output", "reasoning", "cache", "duration_ms", "active_ms"];
-    const lines = rows.map((r) => [new Date(r.at).toISOString(), r.model, r.effort ?? "", r.area, r.project, r.tokIn, r.tokOut, r.tokReason, r.tokCache, r.ms, r.activeMs].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
+    const lines = rows.map((r) => [new Date(r.at).toISOString(), r.model, r.effort ? effortName(r.effort) : "", r.area, r.project, r.tokIn, r.tokOut, r.tokReason, r.tokCache, r.ms, r.activeMs].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
     const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "savant-harness-usage.csv"; a.click();
@@ -145,8 +163,8 @@
           <button type="button" class:on={range === v} onclick={() => (range = v as 7 | 30 | 90 | 0)}>{l}</button>
         {/each}
       </div>
-      <select bind:value={areaF} aria-label="Area"><option value="all">All areas</option><option value="chat">Chat</option><option value="work">Work</option></select>
-      <select bind:value={modelF} aria-label="Model"><option value="all">All models</option>{#each models as m (m)}<option value={m}>{m}</option>{/each}</select>
+      <Select bind:value={areaF} label="Area" options={[{ value: "all", label: "All areas" }, { value: "chat", label: "Chat" }, { value: "work", label: "Work" }]} />
+      <Select bind:value={modelF} label="Model" options={[{ value: "all", label: "All models" }, ...models.map((m) => ({ value: m, label: m }))]} />
     </div>
   </header>
 
@@ -161,7 +179,7 @@
 
   <section class="card wide">
     <div class="card-h"><h2>Daily tokens</h2><div class="legend"><i style="background:var(--text)"></i>Input <i style="background:#8a8a8a"></i>Output <i style="background:#4a4a4a"></i>Reasoning</div></div>
-    <svg viewBox="0 0 {W} {H}" class="chart" role="img" aria-label="Daily tokens chart">
+    <svg viewBox="0 -10 {W + 16} {H + 10}" class="chart" role="img" aria-label="Daily tokens chart">
       {#each [0, 0.25, 0.5, 0.75, 1] as g (g)}
         <line x1={PADL} x2={W} y1={(H - PADB) * (1 - g)} y2={(H - PADB) * (1 - g)} class="grid" />
         <text x={PADL - 6} y={(H - PADB) * (1 - g) + 4} class="axis" text-anchor="end">{short(maxDay * g)}</text>
@@ -176,7 +194,7 @@
           <rect {x} width={w} y={H - PADB - d.tin * sc} height={d.tin * sc} fill="var(--text)" />
           <rect {x} width={w} y={H - PADB - (d.tin + d.tout) * sc} height={d.tout * sc} fill="#8a8a8a" />
           <rect {x} width={w} y={H - PADB - (d.tin + d.tout + d.treas) * sc} height={d.treas * sc} fill="#4a4a4a" />
-          {#if days.length <= 31 || i % Math.ceil(days.length / 15) === 0}
+          {#if (days.length - 1 - i) % Math.ceil(days.length / 10) === 0}
             <text x={x + w / 2} y={H - 6} class="axis" text-anchor="middle">{new Date(d.from).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit" })}</text>
           {/if}
         </g>
@@ -232,8 +250,8 @@
       <table class="tbl">
         <thead><tr><th>Model</th><th class="n">Requests</th><th class="n">Input</th><th class="n">Output</th><th class="n">Total</th><th class="n">Avg resp.</th><th class="n">Active</th></tr></thead>
         <tbody>
-          {#each byModel as g (g.name)}<tr><td>{g.name}</td><td class="n">{fmt(g.calls)}</td><td class="n">{fmt(g.tin)}</td><td class="n">{fmt(g.tout)}</td><td class="n">{fmt(g.tokens)}</td><td class="n">{mins(g.ms / g.calls)}</td><td class="n">{mins(g.active)}</td></tr>{/each}
-          {#if byModel.length === 0}<tr><td colspan="7" class="empty">No usage yet.</td></tr>{/if}
+          {#each modelRows as g (g.name)}<tr><td>{g.name}</td><td class="n">{fmt(g.calls)}</td><td class="n">{fmt(g.tin)}</td><td class="n">{fmt(g.tout)}</td><td class="n">{fmt(g.tokens)}</td><td class="n">{g.calls ? mins(g.ms / g.calls) : "—"}</td><td class="n">{mins(g.active)}</td></tr>{/each}
+          {#if modelRows.length === 0}<tr><td colspan="7" class="empty">No usage yet.</td></tr>{/if}
         </tbody>
       </table>
     </section>
@@ -261,10 +279,10 @@
       <table class="tbl data">
         <thead><tr>{#each COLS as col (col.c)}<th class:n={col.num}><button type="button" onclick={() => sortBy(col.c)}>{col.label}{sortCol === col.c ? (sortDir === 1 ? " ▲" : " ▼") : ""}</button></th>{/each}</tr></thead>
         <tbody>
-          {#each rows.slice(page * PAGE, page * PAGE + PAGE) as r (r.at + r.model)}
+          {#each rows.slice(page * PAGE, page * PAGE + PAGE) as r, i (`${r.at}-${r.model}-${i}`)}
             <tr>
               <td>{new Date(r.at).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
-              <td>{r.model}</td><td>{r.effort ?? "—"}</td><td>{r.area === "work" ? "Work" : "Chat"}</td><td>{r.project}</td>
+              <td>{r.model}</td><td>{effortName(r.effort)}</td><td>{r.area === "work" ? "Work" : "Chat"}</td><td>{r.project}</td>
               <td class="n">{fmt(r.tokIn)}</td><td class="n">{fmt(r.tokOut)}</td><td class="n">{fmt(r.tokReason)}</td><td class="n">{fmt(r.tokCache)}</td><td class="n">{mins(r.ms)}</td>
             </tr>
           {/each}
@@ -277,7 +295,7 @@
     {/if}
   </section>
 
-  <p class="foot">Token counts are estimates (~4 chars = 1 token); exact API counts will appear once the engine is connected. Data is stored locally and refreshes every 5 seconds.</p>
+  <p class="foot">{consoleState.engineConnected ? "Token counts come from the engine; records made without it are estimates (~4 characters = 1 token)." : "Token counts are estimates (~4 characters = 1 token) until the engine is connected."} Data is stored locally and refreshes every 5 seconds.</p>
 </div>
 
 <style>
@@ -291,7 +309,7 @@
   .seg { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
   .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
   .seg button.on { background: var(--text); color: var(--bg); }
-  select, .tools input { height: 30px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; font-size: 12px; }
+  .tools input { height: 30px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; font-size: 12px; }
   .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
   .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: grid; gap: 3px; min-width: 0; }
   .kpi span, .kpi small { font-size: 11px; color: var(--muted); }
@@ -308,13 +326,13 @@
   .axis { fill: var(--muted); font-size: 10px; }
   .row { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 12px; }
   .row.two { grid-template-columns: 1fr 1fr; }
-  .donut-wrap { display: flex; gap: 14px; align-items: center; }
+  .donut-wrap { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; }
   .donut { width: 170px; flex: none; }
   .donut-n { fill: var(--text); font-size: 18px; font-weight: 700; }
-  .dlegend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 11.5px; min-width: 0; flex: 1; }
+  .dlegend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 11.5px; min-width: 150px; flex: 1; }
   .dlegend li { display: grid; grid-template-columns: 10px 1fr auto; gap: 6px; align-items: center; }
   .dlegend i { width: 10px; height: 10px; border-radius: 2px; }
-  .dlegend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dlegend span { white-space: nowrap; }
   .sub { font-size: 11px; color: var(--muted); font-weight: 700; margin: 6px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
   .hbar { display: grid; grid-template-columns: 70px 1fr 40px; gap: 8px; align-items: center; font-size: 12px; margin-bottom: 5px; }
   .hbar div { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }

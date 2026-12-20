@@ -49,6 +49,34 @@ pub struct ChatReply {
     pub text: String,
     pub usage: ChatUsage,
     pub ms: u64,
+    /// What the model read from the open folder for this answer.
+    pub files: Vec<String>,
+}
+
+/// A tool request, assembled from the streamed pieces.
+#[derive(Default, Debug)]
+struct ToolCall {
+    id: String,
+    name: String,
+    args: String,
+}
+
+/// Rounds of reading before the model has to answer.
+const MAX_TOOL_ROUNDS: usize = 8;
+
+fn run_read_tool(root: &std::path::Path, call: &ToolCall) -> (String, String) {
+    let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
+    let path = args["path"].as_str().unwrap_or(".");
+    let result = match call.name.as_str() {
+        "list_dir" => harness_core::files::list_shown(root, path),
+        "read_file" => harness_core::files::read_shown(root, path),
+        _ => Err("Only list_dir and read_file exist here.".to_string()),
+    };
+    let what = if call.name == "list_dir" { "listed" } else { "read" };
+    match result {
+        Ok(out) => (format!("{what} {path}"), out),
+        Err(e) => (format!("refused {path}"), format!("ERROR: {e}")),
+    }
 }
 
 pub fn masked_key(key: &str) -> String {
@@ -384,7 +412,11 @@ pub fn decide(model: &str, payload: &str) -> Result<String, String> {
 
 /// Reads the server-sent events of a streamed reply. Returns the text, the last
 /// usage block, any other output (an error body) and the HTTP status.
-fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) -> (String, ChatUsage, String, u16) {
+fn read_events(
+    reader: impl std::io::BufRead,
+    on_delta: &mut dyn FnMut(&str),
+    calls: &mut Vec<ToolCall>,
+) -> (String, ChatUsage, String, u16) {
     let (mut text, mut other, mut status) = (String::new(), String::new(), 0);
     let mut usage = ChatUsage { prompt: 0, completion: 0, cached: 0, reasoning: 0 };
     for line in reader.lines() {
@@ -403,6 +435,19 @@ fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) ->
                     reasoning: n(&u["completion_tokens_details"]["reasoning_tokens"]),
                 };
             }
+            for part in event["choices"][0]["delta"]["tool_calls"].as_array().into_iter().flatten() {
+                let index = part["index"].as_u64().unwrap_or(0) as usize;
+                if index >= 16 {
+                    continue;
+                }
+                if calls.len() <= index {
+                    calls.resize_with(index + 1, ToolCall::default);
+                }
+                let add = |to: &mut String, v: &serde_json::Value| to.push_str(v.as_str().unwrap_or(""));
+                add(&mut calls[index].id, &part["id"]);
+                add(&mut calls[index].name, &part["function"]["name"]);
+                add(&mut calls[index].args, &part["function"]["arguments"]);
+            }
             if let Some(piece) = event["choices"][0]["delta"]["content"].as_str() {
                 if !piece.is_empty() {
                     text.push_str(piece);
@@ -416,35 +461,13 @@ fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) ->
     (text, usage, other, status)
 }
 
-/// Like `send_chat`, but each piece of the answer is handed to `on_delta` as it
-/// arrives.
-pub fn send_chat_stream(
-    effort_api: &str,
-    system: &str,
-    messages: &[ChatMessage],
-    max_tokens: u64,
+/// One streamed request. The body goes through a private temp file and the key
+/// through stdin.
+fn stream_once(
+    key: &str,
+    body: &str,
     on_delta: &mut dyn FnMut(&str),
-) -> Result<ChatReply, String> {
-    let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
-    let key = lookup_key().ok_or_else(|| "Engine not connected. Add your API key first.".to_string())?;
-    let reasoning = match effort_api {
-        "low" | "high" | "max" => effort_api,
-        _ => "high",
-    };
-    let mut turns = Vec::new();
-    if !system.trim().is_empty() {
-        turns.push(serde_json::json!({"role": "system", "content": system}));
-    }
-    turns.extend(messages.iter().map(|m| {
-        let role = wire_role(&m.role);
-        serde_json::json!({"role": role, "content": m.content})
-    }));
-    let body = serde_json::json!({
-        "model": ENGINE_MODEL, "reasoning_effort": reasoning, "max_tokens": max_tokens,
-        "messages": turns, "stream": true, "stream_options": {"include_usage": true},
-    })
-    .to_string();
-
+) -> Result<(String, ChatUsage, Vec<ToolCall>), String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -463,7 +486,7 @@ pub fn send_chat_stream(
             .map_err(|_| "Could not write the request temp file.".to_string())?;
     }
 
-    let started = Instant::now();
+    let mut calls = Vec::new();
     let result = (|| {
         let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
         let mut child = Command::new(&curl_bin)
@@ -482,7 +505,7 @@ pub fn send_chat_stream(
                 .map_err(|_| "Network error: cannot write request headers.".to_string())?;
         }
         let stdout = child.stdout.take().ok_or_else(|| "curl gave no output.".to_string())?;
-        let reply = read_events(std::io::BufReader::new(stdout), on_delta);
+        let reply = read_events(std::io::BufReader::new(stdout), on_delta, &mut calls);
         let done = child.wait().map_err(|_| "Network error: request failed.".to_string())?;
         Ok::<_, String>((reply, done.success()))
     })();
@@ -492,10 +515,87 @@ pub fn send_chat_stream(
     if status != 0 && status != 200 {
         return Err(http_error_message(status, &other));
     }
-    if !ok || status != 200 || text.is_empty() {
+    if !ok || status != 200 || (text.is_empty() && calls.is_empty()) {
         return Err("Network error: the reply was cut off.".to_string());
     }
-    Ok(ChatReply { text, usage, ms: started.elapsed().as_millis() as u64 })
+    Ok((text, usage, calls))
+}
+
+/// Like `send_chat`, but each piece of the answer is handed to `on_delta` as it
+/// arrives. With an open folder the model may list and read it before answering.
+pub fn send_chat_stream(
+    effort_api: &str,
+    system: &str,
+    messages: &[ChatMessage],
+    max_tokens: u64,
+    folder: Option<&std::path::Path>,
+    on_delta: &mut dyn FnMut(&str),
+) -> Result<ChatReply, String> {
+    let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
+    let key = lookup_key().ok_or_else(|| "Engine not connected. Add your API key first.".to_string())?;
+    let reasoning = match effort_api {
+        "low" | "high" | "max" => effort_api,
+        _ => "high",
+    };
+    let mut turns = Vec::new();
+    if !system.trim().is_empty() {
+        turns.push(serde_json::json!({"role": "system", "content": system}));
+    }
+    turns.extend(messages.iter().map(|m| {
+        let role = wire_role(&m.role);
+        serde_json::json!({"role": role, "content": m.content})
+    }));
+    let tools: Option<serde_json::Value> = folder
+        .map(|_| serde_json::from_str(harness_core::files::READ_TOOLS))
+        .transpose()
+        .map_err(|_| "Could not prepare the file tools.".to_string())?;
+
+    let started = Instant::now();
+    let mut total = ChatUsage::default();
+    let (mut answer, mut files) = (String::new(), Vec::new());
+    for round in 0..=MAX_TOOL_ROUNDS {
+        let mut body = serde_json::json!({
+            "model": ENGINE_MODEL, "reasoning_effort": reasoning, "max_tokens": max_tokens,
+            "messages": turns, "stream": true, "stream_options": {"include_usage": true},
+        });
+        // The last round has no tools, so it must answer.
+        if let Some(tools) = tools.as_ref().filter(|_| round < MAX_TOOL_ROUNDS) {
+            body["tools"] = tools.clone();
+        }
+        // What was said before reading and after it stays in separate paragraphs.
+        let mut gap = !answer.is_empty();
+        let (text, usage, calls) = stream_once(&key, &body.to_string(), &mut |piece| {
+            if std::mem::take(&mut gap) {
+                on_delta("\n\n");
+            }
+            on_delta(piece);
+        })?;
+        total.prompt += usage.prompt;
+        total.completion += usage.completion;
+        total.cached += usage.cached;
+        total.reasoning += usage.reasoning;
+        if !answer.is_empty() && !text.is_empty() {
+            answer.push_str("\n\n");
+        }
+        answer.push_str(&text);
+        let Some(root) = folder.filter(|_| !calls.is_empty() && round < MAX_TOOL_ROUNDS) else { break };
+        turns.push(serde_json::json!({
+            "role": "assistant",
+            "content": text,
+            "tool_calls": calls.iter().map(|c| serde_json::json!({
+                "id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args},
+            })).collect::<Vec<_>>(),
+        }));
+        for call in &calls {
+            let (label, output) = run_read_tool(root, call);
+            files.push(label);
+            turns.push(serde_json::json!({"role": "tool", "tool_call_id": call.id, "content": output}));
+        }
+    }
+    if answer.is_empty() {
+        return Err("The engine read the folder but gave no answer. Ask again.".to_string());
+    }
+    Ok(ChatReply { text: answer, usage: total, ms: started.elapsed().as_millis() as u64, files })
 }
 
 pub fn send_chat(
@@ -542,6 +642,7 @@ pub fn send_chat(
             reasoning: extract_number(&resp, "reasoning_tokens"),
         },
         ms,
+        files: Vec::new(),
     })
 }
 
@@ -586,9 +687,41 @@ mod tests {
 data: {\"choices\":[{\"delta\":{\"content\":\"haba\"}}]}\n\n\
 data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\ndata: [DONE]\n\n__HTTP__200";
         let mut seen = Vec::new();
-        let (text, usage, _, status) = read_events(feed.as_bytes(), &mut |p| seen.push(p.to_string()));
+        let (text, usage, _, status) = read_events(feed.as_bytes(), &mut |p| seen.push(p.to_string()), &mut Vec::new());
         assert_eq!(seen, ["Mer", "haba"]);
         assert_eq!((text.as_str(), usage.prompt, status), ("Merhaba", 7, 200));
+    }
+
+    #[test]
+    fn joins_a_tool_request_sent_in_pieces() {
+        let feed = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a.txt\\\"}\"}}]}}]}\n\ndata: [DONE]\n\n__HTTP__200";
+        let mut calls = Vec::new();
+        read_events(feed.as_bytes(), &mut |_| {}, &mut calls);
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].id.as_str(), calls[0].name.as_str()), ("c1", "read_file"));
+        assert_eq!(calls[0].args, "{\"path\":\"a.txt\"}");
+
+        let dir = std::env::temp_dir().join(format!("savant-tool-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello").unwrap();
+        assert_eq!(super::run_read_tool(&dir, &calls[0]), ("read a.txt".into(), "hello".into()));
+        calls[0].name = "write_file".into();
+        assert!(super::run_read_tool(&dir, &calls[0]).1.starts_with("ERROR"));
+    }
+
+    /// Real engine, real key: `cargo test --offline live_ -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_reads_the_open_folder() {
+        let dir = std::env::temp_dir().join(format!("savant-live-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        std::fs::write(dir.join("notes/plan.txt"), "The code word is KEHRIBAR-42.").unwrap();
+        let ask = [super::ChatMessage { role: "user".into(), content: "Look through the folder and tell me the code word written in it.".into() }];
+        let reply = super::send_chat_stream("low", "You can read the open folder with list_dir and read_file.", &ask, 0, Some(&dir), &mut |_| {}).unwrap();
+        println!("files: {:?}\nanswer: {}", reply.files, reply.text);
+        assert!(reply.files.iter().any(|f| f.contains("plan.txt")), "{:?}", reply.files);
+        assert!(reply.text.contains("KEHRIBAR-42"), "{}", reply.text);
     }
 
     #[test]

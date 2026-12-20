@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FolderPicker from "./FolderPicker.svelte";
   import CubeAnim from "./CubeAnim.svelte";
   import Greeting from "./Greeting.svelte";
   import InlineEditor from "./InlineEditor.svelte";
@@ -269,9 +270,8 @@
     <span class="session-chip" title="Session totals (estimated)">
       {#if !consoleState.engineConnected}≈ {/if}{fmtTok(session.tok)} tok · {fmtSecs(session.ms)} · {formatUsd(session.cost)}{#if !priced} · price not set{/if}
     </span>
-    <button type="button" class="ctx-toggle" class:on={consoleState.traceOpen} aria-pressed={consoleState.traceOpen} title="Context panel" onclick={() => (consoleState.traceOpen = !consoleState.traceOpen)}>
+    <button type="button" class="ctx-toggle" class:on={consoleState.traceOpen} aria-pressed={consoleState.traceOpen} aria-label="Context panel" title="Context panel" onclick={() => (consoleState.traceOpen = !consoleState.traceOpen)}>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg>
-      {#if !consoleState.traceOpen}<span>Context</span>{/if}
     </button>
   </div>
   <div bind:this={logEl} class="conversation" role="log" aria-label="Messages" aria-live="polite">
@@ -290,6 +290,9 @@
             </div>
             <MessageBody text={msg.text} attachments={msg.attachments} />
             {#if msg.sender !== "user" && !msg.error && !msg.streaming}
+              {#if msg.files?.length}
+                <div class="message-files">{msg.files.join(" · ")}</div>
+              {/if}
               <div class="message-metrics">
                 {#if !consoleState.engineConnected}≈ {/if}in {fmtTok(msg.tokIn ?? 0)} · cache {fmtTok(msg.tokCacheRead ?? 0)} · out {fmtTok(msg.tokOut ?? 0)} · reasoning {fmtTok(msg.tokReason ?? 0)} · total {fmtTok((msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0))} tok · {fmtSecs(msg.ms ?? 0)} · {formatUsd(msgCost(msg))}
               </div>
@@ -531,6 +534,9 @@
               <span>{effortLabel(effort)}</span>
               <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
+            {#if isWork}
+              <FolderPicker />
+            {/if}
           </div>
 
           <div class="composer-buttons">

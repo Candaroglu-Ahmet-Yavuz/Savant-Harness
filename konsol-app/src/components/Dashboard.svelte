@@ -117,7 +117,7 @@
           </table>
         </section>
       </div>
-      <p class="ctx-note">Token counts are estimates (~4 chars = 1 token). Active time counts gaps up to 5 minutes between requests. Records are stored locally on this machine.</p>
+      <p class="ctx-note">{consoleState.engineConnected ? "Token counts come from the engine." : "Token counts are estimates (~4 chars = 1 token)."} Active time counts gaps up to 5 minutes between requests. Records are stored locally on this machine.</p>
     </div>
   </div>
 {/if}

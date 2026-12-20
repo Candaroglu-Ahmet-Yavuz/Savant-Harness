@@ -132,6 +132,8 @@ export interface ChatReply {
   text: string;
   usage: ChatUsage;
   ms: number;
+  /** What was read from the opened folder. */
+  files?: string[];
 }
 
 export async function fetchEngineStatus(): Promise<EngineStatus> {
@@ -168,8 +170,10 @@ export async function sendChat(
   maxTokens = 0,
   // Given: the answer arrives piece by piece.
   onDelta?: (piece: string) => void,
+  // Work only: the opened folder the model may read.
+  folder: string | null = null,
 ): Promise<ChatReply> {
-  const request = { area, model, effort, system, messages, maxTokens };
+  const request = { area, model, effort, system, messages, maxTokens, folder };
   let channel: Channel<string> | undefined;
   if (onDelta) {
     channel = new Channel<string>();
@@ -190,7 +194,13 @@ export async function sendChat(
       reasoning: num(usage.reasoning),
     },
     ms: num(raw.ms),
+    files: Array.isArray(raw.files) ? raw.files.map(String) : [],
   };
+}
+
+/** Full path of a folder the user typed, or an error saying why it is refused. */
+export async function openFolder(path: string): Promise<string> {
+  return invoke<string>("open_folder", { path });
 }
 
 /** Raw Decisions API reply for a Zenith's Snap questions. */

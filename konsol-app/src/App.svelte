@@ -72,7 +72,7 @@
 
 <main
   class="console"
-  style="--sbw: {consoleState.sidebarWidth}px; --shift: {((consoleState.traceOpen ? 370 : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2}px; --shift-abs: {Math.abs(((consoleState.traceOpen ? 370 : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2)}px"
+  style="--sbw: {consoleState.sidebarWidth}px; --tbw: {consoleState.traceWidth}px; --shift: {((consoleState.traceOpen ? consoleState.traceWidth : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2}px; --shift-abs: {Math.abs(((consoleState.traceOpen ? consoleState.traceWidth : 0) - (consoleState.sidebarOpen ? consoleState.sidebarWidth : 56)) / 2)}px"
   class:hide-sidebar={!consoleState.sidebarOpen}
   class:hide-trace={!consoleState.traceOpen || consoleState.view !== "console" || split}
 >

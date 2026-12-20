@@ -7,16 +7,16 @@
 //! - commands run with a cleaned environment, so API keys and tokens are never visible to them;
 //! - the API key is never put into any model message.
 
+pub use harness_core::files::{confine, list_dir, read_file};
 use crate::api::{self, LiveUsage};
 use serde_json::{json, Value};
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const MAX_MODEL_CALLS: usize = 16;
 const MAX_OUTPUT_BYTES: usize = 8_000;
-const MAX_READ_BYTES: usize = 60_000;
 const COMMAND_TIMEOUT_SECS: u64 = 120;
 
 #[derive(Clone, Debug)]
@@ -81,8 +81,9 @@ fn system_prompt(root: &Path) -> String {
 Project folder: {}. You may use the tools list_dir, read_file, write_file and run_command. \
 Every write and every command is shown to the user for approval, so keep each step small and explain nothing twice. \
 Never read or print secrets (API keys, tokens, .env files). Never try to leave the project folder. \
-When the task is done, reply with a short plain summary of what you did and what the user should check.",
-        root.display()
+When the task is done, reply with a short plain summary of what you did and what the user should check.\n\n{}",
+        root.display(),
+        crate::api::WORK_DISCIPLINE
     )
 }
 
@@ -214,8 +215,8 @@ fn head(s: &str, n: usize) -> String {
 
 pub fn execute(root: &Path, call: &PendingCall) -> String {
     let r = match call.name.as_str() {
-        "list_dir" => tool_list_dir(root, call.args["path"].as_str().unwrap_or(".")),
-        "read_file" => tool_read_file(root, call.args["path"].as_str().unwrap_or("")),
+        "list_dir" => list_dir(root, call.args["path"].as_str().unwrap_or(".")),
+        "read_file" => read_file(root, call.args["path"].as_str().unwrap_or("")),
         "write_file" => tool_write_file(
             root,
             call.args["path"].as_str().unwrap_or(""),
@@ -228,89 +229,6 @@ pub fn execute(root: &Path, call: &PendingCall) -> String {
         Ok(s) => s,
         Err(e) => format!("ERROR: {e}"),
     }
-}
-
-/// Resolve `rel` inside `root`; reject escapes, symlink escapes and secret-looking files.
-pub fn confine(root: &Path, rel: &str, must_exist: bool) -> Result<PathBuf, String> {
-    if rel.trim().is_empty() {
-        return Err("empty path".into());
-    }
-    let p = Path::new(rel);
-    if p.is_absolute() {
-        return Err("absolute paths are not allowed; use a path relative to the project".into());
-    }
-    if p.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err("'..' is not allowed".into());
-    }
-    let root_c = root.canonicalize().map_err(|e| format!("project folder: {e}"))?;
-    let joined = root_c.join(p);
-    let resolved = if must_exist {
-        joined.canonicalize().map_err(|e| format!("{rel}: {e}"))?
-    } else {
-        // Canonicalize the nearest existing ancestor to catch symlink escapes.
-        let mut anc = joined.as_path();
-        while !anc.exists() {
-            anc = anc.parent().ok_or("invalid path")?;
-        }
-        let anc_c = anc.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
-        let rest = joined.strip_prefix(anc).map_err(|_| "invalid path".to_string())?;
-        anc_c.join(rest)
-    };
-    if !resolved.starts_with(&root_c) {
-        return Err("path is outside the project folder".into());
-    }
-    if is_secret_path(&resolved) {
-        return Err("that file looks like a secret and is blocked".into());
-    }
-    Ok(resolved)
-}
-
-pub fn is_secret_path(p: &Path) -> bool {
-    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-    let full = p.to_string_lossy().to_ascii_lowercase();
-    name == ".env"
-        || name.starts_with(".env.")
-        || name.ends_with(".pem")
-        || name.ends_with(".key")
-        || name.starts_with("id_rsa")
-        || name.starts_with("id_ed25519")
-        || name.contains("api-key")
-        || name.contains("apikey")
-        || name.contains("credentials")
-        || name.contains("secret")
-        || full.contains("/.ssh/")
-        || full.contains("/.git/config")
-}
-
-fn tool_list_dir(root: &Path, rel: &str) -> Result<String, String> {
-    let dir = if rel == "." || rel.is_empty() {
-        root.canonicalize().map_err(|e| e.to_string())?
-    } else {
-        confine(root, rel, true)?
-    };
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok())
-        .map(|e| {
-            let n = e.file_name().to_string_lossy().to_string();
-            if e.path().is_dir() { format!("{n}/") } else { n }
-        })
-        .filter(|n| n != ".git/" && n != "target/" && n != "node_modules/")
-        .collect();
-    names.sort();
-    names.truncate(300);
-    Ok(names.join("\n"))
-}
-
-fn tool_read_file(root: &Path, rel: &str) -> Result<String, String> {
-    let p = confine(root, rel, true)?;
-    let mut f = std::fs::File::open(&p).map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    f.by_ref().take(MAX_READ_BYTES as u64 + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    let cut = buf.len() > MAX_READ_BYTES;
-    buf.truncate(MAX_READ_BYTES);
-    let s = String::from_utf8(buf).map_err(|_| "not a UTF-8 text file".to_string())?;
-    Ok(if cut { format!("{s}\n[truncated]") } else { s })
 }
 
 fn tool_write_file(root: &Path, rel: &str, content: &str) -> Result<String, String> {

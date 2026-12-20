@@ -10,7 +10,8 @@ import {
   type EngineStatus,
 } from "./backend";
 import { loadAgentCatalog } from "./agents-data";
-import { DESKTOP_RUNTIME, TEAM_ENVIRONMENT, switchNote } from "./team-env";
+import { TEAM_ENVIRONMENT, desktopRuntime, switchNote } from "./team-env";
+import WORK_DISCIPLINE from "../../shared/work-discipline.md?raw";
 import { describeInline, stripInline } from "./inline";
 import { SNAP_FOR, answerWithSnap, snapGuide } from "./snap";
 import {
@@ -47,6 +48,8 @@ export interface MessageEntry {
   text: string;
   /** The reply is still arriving. */
   streaming?: boolean;
+  /** What was read from the opened folder for this reply. */
+  files?: string[];
   at?: number;
   ms?: number;
   tokIn?: number;
@@ -156,8 +159,9 @@ export function estimateCostUsd(
   p: Pricing = pricingState,
 ): number {
   if (!hasPricing(p)) return 0;
+  // `tokIn` includes what came from the cache, which has its own lower price.
   return (
-    (tokIn / 1_000_000) * (p.input ?? 0) +
+    (Math.max(0, tokIn - tokCacheRead) / 1_000_000) * (p.input ?? 0) +
     (tokCacheRead / 1_000_000) * (p.cache ?? 0) +
     ((tokOut + tokReason) / 1_000_000) * (p.output ?? 0)
   );
@@ -315,7 +319,10 @@ export const consoleState = $state({
   historySearchQuery: "",
   modelMenuOpen: false,
   sidebarOpen: true,
+  // Kept for this run only: the folder Work agents may read.
+  workFolder: null as string | null,
   sidebarWidth: Number(localStorage.getItem("savant-harness-sbw")) || 220,
+  traceWidth: Number(localStorage.getItem("savant-harness-tbw")) || 220,
   traceOpen: false,
   settingsOpen: false,
   engineConnected: false,
@@ -572,7 +579,8 @@ function systemPromptFor(area: Area, modelId: string): string {
   } catch {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
-  return `${base}\n\n${TEAM_ENVIRONMENT}\n\n${DESKTOP_RUNTIME}`;
+  const folder = area === "work" ? consoleState.workFolder : null;
+  return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder)}`;
 }
 
 // The desktop chat has no tool loop. If the model still answers with a raw
@@ -634,6 +642,32 @@ export async function submitMessage(
   } finally {
     busyThreads[thread.id] = false;
   }
+}
+
+/** One Dashboard / Calendar / Projects record for the reply just added to `thread`. */
+function recordUsage(thread: ConversationThread, area: Area, last: MessageEntry): void {
+  const prevAt = thread.messages.length >= 3 ? thread.messages[thread.messages.length - 3].at ?? 0 : 0;
+  const gap = prevAt ? Math.min(Date.now() - prevAt, 5 * 60_000) : 60_000;
+  const linkedProject = thread.projectId
+    ? consoleState.projects.find((p) => p.id === thread.projectId) ?? null
+    : activeProject();
+  if (linkedProject) {
+    linkedProject.updatedAt = Date.now();
+    persistProjects();
+  }
+  appendUsage({
+    at: Date.now(),
+    model: last.model,
+    effort: last.effort,
+    area,
+    project: linkedProject?.name ?? "No project",
+    tokIn: last.tokIn ?? 0,
+    tokOut: last.tokOut ?? 0,
+    tokReason: last.tokReason ?? 0,
+    tokCache: last.tokCacheRead ?? 0,
+    ms: last.ms ?? 0,
+    activeMs: gap,
+  });
 }
 
 async function deliver(input: {
@@ -704,30 +738,38 @@ async function deliver(input: {
         writing.text = prefix + buffer;
       };
     };
+    const folder = area === "work" ? consoleState.workFolder : null;
+    const reads: string[] = [];
+    const ask = async (system: string, messages: { role: string; content: string }[], onDelta?: (piece: string) => void) => {
+      const reply = await sendChat(area, modelId, effort, system, messages, 0, onDelta, folder);
+      reads.push(...(reply.files ?? []));
+      return reply;
+    };
     try {
       // A Work Zenith may consult its Snap decision model.
       const snap = area === "work" ? SNAP_FOR[modelId] : undefined;
       const system = snap
         ? `${systemPromptFor(area, modelId)}\n\n${snapGuide(snap)}`
         : systemPromptFor(area, modelId);
-      let live = await sendChat(area, modelId, effort, system, liveMessages, 0, show(""));
+      let live = await ask(system, liveMessages, show(""));
       if (snap) {
         live = await answerWithSnap({
           snap,
           first: live,
           history: liveMessages,
-          ask: (messages, prefix) => sendChat(area, modelId, effort, system, messages, 0, show(prefix)),
+          ask: (messages, prefix) => ask(system, messages, show(prefix)),
           decide: (payload) => snapDecide(snap, payload),
         });
       }
-      if (isRawToolCallJson(live.text)) {
+      // With an open folder the model has real tools, so there is nothing to talk it out of.
+      if (!folder && isRawToolCallJson(live.text)) {
         const retryMessages = [
           ...liveMessages,
           { role: "assistant", content: live.text },
           { role: "user", content: TOOL_JSON_RETRY },
         ];
         const first = live;
-        const second = await sendChat(area, modelId, effort, systemPromptFor(area, modelId), retryMessages);
+        const second = await ask(systemPromptFor(area, modelId), retryMessages);
         live = {
           ...second,
           text: isRawToolCallJson(second.text) ? TOOL_JSON_FALLBACK : second.text,
@@ -755,13 +797,16 @@ async function deliver(input: {
         at: Date.now(),
         ms: live.ms,
         tokIn: live.usage.prompt,
-        tokOut: live.usage.completion,
+        // The engine's completion count already holds the reasoning.
+        tokOut: Math.max(0, live.usage.completion - live.usage.reasoning),
         tokReason: live.usage.reasoning,
         tokCacheRead: live.usage.cached,
         tokCacheWrite: 0,
+        ...(reads.length > 0 ? { files: reads } : {}),
       };
       if (writing) Object.assign(writing, done, { streaming: false });
       else thread.messages.push(done);
+      recordUsage(thread, area, writing ?? done);
     } catch (err) {
       // Keep the user's message; restore the draft so nothing is lost.
       if (!fromPane && consoleState.drafts[area] === "") consoleState.drafts[area] = text;
@@ -816,29 +861,7 @@ async function deliver(input: {
     effortApi: EFFORT_API_MAP[reply.effort],
     text: replyText,
   });
-  const last = thread.messages[thread.messages.length - 1];
-  const prevAt = thread.messages.length >= 3 ? thread.messages[thread.messages.length - 3].at ?? 0 : 0;
-  const gap = prevAt ? Math.min(Date.now() - prevAt, 5 * 60_000) : 60_000;
-  const linkedProject = thread.projectId
-    ? consoleState.projects.find((p) => p.id === thread.projectId) ?? null
-    : activeProject();
-  if (linkedProject) {
-    linkedProject.updatedAt = Date.now();
-    persistProjects();
-  }
-  appendUsage({
-    at: Date.now(),
-    model: last.model,
-    effort: last.effort,
-    area,
-    project: linkedProject?.name ?? "No project",
-    tokIn: last.tokIn ?? 0,
-    tokOut: last.tokOut ?? 0,
-    tokReason: last.tokReason ?? 0,
-    tokCache: last.tokCacheRead ?? 0,
-    ms: last.ms ?? 0,
-    activeMs: gap,
-  });
+  recordUsage(thread, area, thread.messages[thread.messages.length - 1]);
   consoleState.usageVersion++;
   thread.updatedAt = Date.now();
 }

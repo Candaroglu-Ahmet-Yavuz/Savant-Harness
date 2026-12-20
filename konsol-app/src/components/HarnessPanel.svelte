@@ -77,10 +77,29 @@
   }
   function swReset() { swRunning = false; swAcc = 0; laps = []; }
   function swLap() { if (swMs > 0) laps = [swMs, ...laps].slice(0, 10); }
+  let dragging = $state(false);
+  const setWidth = (px: number) => {
+    consoleState.traceWidth = Math.max(180, Math.min(480, Math.round(px)));
+  };
+  const saveWidth = () => localStorage.setItem("savant-harness-tbw", String(consoleState.traceWidth));
+  function startResize(e: PointerEvent) {
+    e.preventDefault();
+    dragging = true;
+    const move = (ev: PointerEvent) => setWidth(window.innerWidth - ev.clientX);
+    const up = () => {
+      dragging = false;
+      saveWidth();
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
   const draftTok = $derived(estimateTokens(consoleState.drafts[consoleState.area] ?? ""));
 </script>
 
 <aside class="trace ctx" aria-labelledby="ctx-title">
+  <div class="sb-resize" class:drag={dragging} role="separator" aria-orientation="vertical" aria-label="Context panel width" onpointerdown={startResize} ondblclick={() => { setWidth(220); saveWidth(); }}></div>
   <header class="trace-head">
     <h2 id="ctx-title">Context</h2>
     <button type="button" class="icon-btn" aria-label="Close panel" title="Close" onclick={() => (consoleState.traceOpen = false)}>✕</button>

@@ -17,6 +17,7 @@ pub(crate) struct MockContext<'a> {
 }
 
 pub mod router;
+pub mod files;
 pub mod runner;
 pub mod state;
 pub mod executor;

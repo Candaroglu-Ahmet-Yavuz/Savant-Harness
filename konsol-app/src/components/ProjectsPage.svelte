@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "./Select.svelte";
   import {
     activeProject,
     consoleState,
@@ -420,12 +421,7 @@
             autocomplete="off"
             bind:value={searchQuery}
           />
-          <label class="visually-hidden" for="projects-sort">Sort projects</label>
-          <select id="projects-sort" class="pp-select" bind:value={sortMode}>
-            <option value="recent">Recent</option>
-            <option value="name">Name</option>
-            <option value="active">Most active</option>
-          </select>
+          <Select bind:value={sortMode} label="Sort projects" options={[{ value: "recent", label: "Recent" }, { value: "name", label: "Name" }, { value: "active", label: "Most active" }]} />
           <button
             type="button"
             class="btn-solid"
@@ -568,8 +564,8 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .pp-search,
-  .pp-select {
+  .pp-search {
+    width: 210px;
     height: 32px;
     background: var(--surface);
     color: var(--text);
@@ -578,11 +574,7 @@
     padding: 0 10px;
     font-size: 12.5px;
   }
-  .pp-search {
-    width: 210px;
-  }
-  .pp-search:focus,
-  .pp-select:focus {
+  .pp-search:focus {
     outline: none;
     border-color: var(--border-strong);
   }

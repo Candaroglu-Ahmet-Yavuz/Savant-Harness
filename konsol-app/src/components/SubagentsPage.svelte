@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "./Select.svelte";
   import {
     compileAgentSystemPrompt,
     generateAgentMockReply,
@@ -78,7 +79,7 @@
         a.displayName.toLowerCase().includes(q) ||
         a.tier.includes(q) ||
         a.area.includes(q) ||
-        a.effortDefault.toLowerCase().includes(q)
+        effortLabel(a.effortDefault).toLowerCase().includes(q)
       );
     });
     return [...list].sort((a, b) => {
@@ -461,12 +462,7 @@
           <p class="muted-note">Atomic facts (&le;500 chars). Stale items are excluded from compiled prompts.</p>
           <form class="add-box" onsubmit={addMemory}>
             <div class="add-row">
-              <select bind:value={newMemScope} aria-label="Memory scope">
-                <option value="domain">domain</option>
-                <option value="preference">preference</option>
-                <option value="decision">decision</option>
-                <option value="constraint">constraint</option>
-              </select>
+              <Select bind:value={newMemScope} label="Memory scope" options={["domain", "preference", "decision", "constraint"]} />
               <input type="text" placeholder="Source" bind:value={newMemSource} />
             </div>
             <div class="inline-add">
@@ -506,13 +502,7 @@
           <form class="add-box" onsubmit={addLesson}>
             <div class="add-row">
               <input type="text" required placeholder="Lesson title" bind:value={newLessonTitle} />
-              <select bind:value={newLessonGate} aria-label="Trigger gate">
-                <option value="Format Gate">Format Gate</option>
-                <option value="Truth Gate">Truth Gate</option>
-                <option value="Negative Gate">Negative Gate</option>
-                <option value="Budget Gate">Budget Gate</option>
-                <option value="Regression Gate">Regression Gate</option>
-              </select>
+              <Select bind:value={newLessonGate} label="Trigger gate" options={["Format Gate", "Truth Gate", "Negative Gate", "Budget Gate", "Regression Gate"]} />
             </div>
             <div class="inline-add">
               <input type="text" required placeholder="Operational takeaway rule…" bind:value={newLessonRule} />
@@ -549,16 +539,12 @@
           <div class="train-grid">
             <label class="field">
               <span>Status</span>
-              <select
+              <Select
                 value={selectedAgent.trainingStatus}
-                onchange={(e) => setTrainingStatus((e.currentTarget as HTMLSelectElement).value as AgentTrainingStatus)}
-              >
-                <option value="not started">not started</option>
-                <option value="in training">in training</option>
-                <option value="held at gate">held at gate</option>
-                <option value="graduated">graduated</option>
-                <option value="suspended">suspended</option>
-              </select>
+                label="Training status"
+                options={["not started", "in training", "held at gate", "graduated", "suspended"] as AgentTrainingStatus[]}
+                onpick={setTrainingStatus}
+              />
             </label>
             <div class="ekpi"><span>Last evaluation score</span><b>{selectedAgent.scoreLabel}</b></div>
             <div class="ekpi"><span>Promoted lessons</span><b>{promotedCount} / {selectedAgent.lessons.length}</b></div>
@@ -794,7 +780,7 @@
   .form-grid { display: grid; gap: 10px; }
   .field { display: grid; gap: 4px; }
   .field span { font-size: 11.5px; font-weight: 600; color: var(--muted); }
-  .field textarea, .field select, .inline-add input, .add-box input, .add-box select {
+  .field textarea, .inline-add input, .add-box input {
     width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); padding: 7px 10px; font-size: 12.5px;
   }
   .seg-row { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); width: fit-content; }

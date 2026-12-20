@@ -723,10 +723,13 @@ fn identity_prompt(id: &str) -> Option<&'static str> {
         .as_str()
 }
 
+/// How every agent names and fixes a problem. The desktop app sends the same file.
+pub const WORK_DISCIPLINE: &str = include_str!("../../konsol-app/shared/work-discipline.md");
+
 pub fn profile_system_prompt(p: &Profile) -> String {
     // The 12 Work agents: the same text the desktop app sends.
     if let Some(identity) = identity_prompt(&p.id) {
-        return format!("{identity}\n\n{}", crate::crew::ENVIRONMENT_PROMPT_SECTION);
+        return format!("{identity}\n\n{WORK_DISCIPLINE}\n{}", crate::crew::ENVIRONMENT_PROMPT_SECTION);
     }
     let info = agent_info(p);
     let style = crate::models::working_style_en(&p.id);
@@ -808,6 +811,64 @@ pub fn read_secret_line(prompt: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_profile_carries_the_work_discipline() {
+        for p in crate::profiles("chat").into_iter().chain(crate::profiles("work")) {
+            let prompt = super::profile_system_prompt(&p);
+            for label in ["CODA", "SYNT", "DATA", "TERM", "BROW", "PLUG", "PARS", "TRIP", "FLAW", "SLIP", "REGR", "GROQ", "BALK", "DRAG", "MASK", "FUZZ"] {
+                assert!(prompt.contains(&format!("- {label}:")), "{} misses {label}", p.id);
+            }
+        }
+    }
+    #[test]
+    fn every_profile_has_a_fixed_way_to_say_who_it_is() {
+        for p in crate::profiles("chat").into_iter().chain(crate::profiles("work")) {
+            let (gen, name) = p.id.trim_start_matches("SUB-Q").split_once('-').unwrap();
+            let prompt = super::profile_system_prompt(&p);
+            assert!(prompt.contains(&format!("\"I am {name} {gen} by SubQ")), "{}", p.id);
+            assert!(prompt.contains(&format!("\"Ben {name} {gen}, SubQ")), "{}", p.id);
+            assert!(prompt.contains("which model or AI you are or use"), "{}", p.id);
+        }
+    }
+    #[test]
+    fn every_work_profile_knows_its_two_siblings() {
+        for p in crate::profiles("work") {
+            let prompt = super::profile_system_prompt(&p);
+            let tier = &p.id["SUB-Q".len().."SUB-Q".len() + 3];
+            let family = prompt.split("Your family (").nth(1).unwrap_or_else(|| panic!("{} has no family", p.id));
+            assert!(family.matches(&format!("- SUB-Q{tier}-")).count() >= 3, "{}", p.id);
+            assert!(prompt.contains(&format!("- {} (you):", p.id)), "{}", p.id);
+            assert!(prompt.contains("Judge the need in every message."), "{}", p.id);
+        }
+    }
+    #[test]
+    fn every_chat_profile_is_a_router_that_knows_the_roster() {
+        let team = |tier: &str| match tier {
+            "6.4" => ["Robust", "Zenith", "Savant"],
+            "6.3" => ["Vertex", "Zenith", "Savant"],
+            "6.2" => ["Zenith", "Robust", "Vertex"],
+            _ => ["Savant", "Robust", "Vertex"],
+        };
+        let chat = crate::profiles("chat");
+        assert_eq!(chat.len(), 12);
+        for p in &chat {
+            let prompt = super::profile_system_prompt(p);
+            let tier = &p.id["SUB-Q".len().."SUB-Q".len() + 3];
+            for (gen, names) in ["6.4", "6.3", "6.2", "6.1"].iter().map(|g| (g, team(g))) {
+                for name in names {
+                    assert!(prompt.contains(&format!("SUB-Q{gen}-{name}")), "{} misses {gen}-{name}", p.id);
+                }
+            }
+            for name in team(tier) {
+                assert!(prompt.contains(&format!("SUB-Q{tier}-{name}")), "{} misses its own {name}", p.id);
+            }
+            assert!(prompt.contains("not a separate language model but a router"), "{}", p.id);
+            assert!(prompt.contains("NOT in the Chat model list"), "{}", p.id);
+            assert!(prompt.contains("When the topic changes"), "{}", p.id);
+            assert!(prompt.starts_with(&format!("You are {}", p.id)), "{}: {prompt}", p.id);
+            assert!(prompt.contains("You cannot switch or call a profile yourself"), "{}", p.id);
+        }
+    }
     #[test]
     fn switching_agents_restates_who_answers_now() {
         let reply = |agent: &str| super::ChatMessage { role: "assistant".into(), content: "hi".into(), agent: Some(agent.into()) };

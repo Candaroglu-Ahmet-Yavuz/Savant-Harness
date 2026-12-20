@@ -131,7 +131,7 @@ export const DISCIPLINE_META: Readonly<
   },
 };
 
-/** The 12 Work identities. `subq` reads the same file. */
+/** The 12 Work and 12 Chat identities. `subq` reads the same file. */
 interface Identity {
   voice: string;
   thinkingCapability: string;
@@ -143,6 +143,8 @@ interface Identity {
   outputShape: string;
   handOffWhen: string[];
   promptCore: string;
+  intro: string;
+  introTr: string;
   prompt: string;
 }
 const IDENTITIES = identityFile.agents as Record<string, Identity>;
@@ -159,7 +161,14 @@ function identityPrompt(agent: AgentRecord, who: Identity): string {
     `## Do not\n${bullets(agent.rules.dontRules)}`,
     `## Answer shape for substantial tasks\n${who.outputShape}`,
     `## When to tell the user to switch agent\n${bullets(who.handOffWhen)}`,
-    `## Identity\nIf asked who you are, answer in the user's language and start with your name, ${agent.id}, a Savant-Harness agent running on SubQ Savant 1.4.`,
+    [
+      "## Identity",
+      "When the user asks who you are, or which model or AI you are or use, answer in their language and begin with exactly this sentence:",
+      `- English: "${who.intro}"`,
+      `- Turkish: "${who.introTr}"`,
+      "- Any other language: the same sentence translated.",
+      `Then say that your model code is ${agent.id} and that you run on the SubQ Savant 1.4 engine, as a Savant-Harness profile and not a separately trained model. Never introduce yourself only as SubQ.`,
+    ].join("\n"),
   ];
   const notes = agent.memory.filter((m) => !m.stale && !m.id.startsWith(`mem-${agent.id}-`));
   if (notes.length > 0) {
@@ -235,33 +244,25 @@ function finalizeRecord(draft: Omit<AgentRecord, "systemPromptPreview">): AgentR
 const CHAT_CHAR_SPECS: readonly {
   character: "Stark" | "Grand" | "Flash";
   effortDefault: Effort;
-  maxCalls: number;
-  subagentCap: number;
   summary: string;
   voice: string;
 }[] = [
   {
     character: "Stark",
     effortDefault: "High",
-    maxCalls: 6,
-    subagentCap: 3,
-    summary: "Strategic multi-stage profile (L3 verification).",
+    summary: "Strategic multi-stage profile.",
     voice: "Strategic, decisive, multi-step coordinator focused on end-to-end rigor.",
   },
   {
     character: "Grand",
     effortDefault: "Medium",
-    maxCalls: 3,
-    subagentCap: 1,
-    summary: "Systematic structured reasoning profile (up to 3 calls, 1 verifier slot, L2 verification).",
+    summary: "Systematic structured reasoning profile.",
     voice: "Systematic, methodical, thorough analytical communicator.",
   },
   {
     character: "Flash",
     effortDefault: "Light",
-    maxCalls: 1,
-    subagentCap: 0,
-    summary: "Rapid low-latency profile for everyday tasks (single call, 0 subagent slots, L1 verification).",
+    summary: "Rapid low-latency profile for everyday tasks.",
     voice: "Fast, concise, direct; minimal ceremony without sacrificing accuracy.",
   },
 ];
@@ -298,9 +299,11 @@ function buildChatProfiles(): AgentRecord[] {
 
     for (const spec of CHAT_CHAR_SPECS) {
       const id = `SUB-Q${tier}-${spec.character}`;
+      const who = IDENTITIES[id];
 
       list.push(
         finalizeRecord({
+          identityVersion: who ? IDENTITY_VERSION : undefined,
           id,
           kind: "profile",
           displayName: id,
@@ -313,10 +316,11 @@ function buildChatProfiles(): AgentRecord[] {
           role: "character-profile",
           persona: meta.internalPersonas,
           handoffEvidence:
+            who?.handoffEvidence ??
             "7-field handoff contract with source citations; Chat mode never writes files or runs shell commands.",
           thinkingCapability: CHAT_CAPABILITIES[tier][spec.character],
-          functionalResponsibility: spec.summary,
-          voice: spec.voice,
+          functionalResponsibility: who?.functionalResponsibility ?? spec.summary,
+          voice: who?.voice ?? spec.voice,
           skills: [
             {
               id: `${id}-core`,
@@ -324,27 +328,23 @@ function buildChatProfiles(): AgentRecord[] {
               description: CHAT_CAPABILITIES[tier][spec.character],
               enabled: true,
             },
-            {
-              id: `${id}-envelope`,
-              name: `Envelope (${spec.maxCalls} calls / ${spec.subagentCap} slots)`,
-              description: `Harness envelope cap: max ${spec.maxCalls} calls, ${spec.subagentCap} subagent slots, Chat read-only.`,
-              enabled: true,
-            },
           ],
-          rules: {
-            authorityBoundary:
-              "Chat surface only: conversation, analysis, and structured reasoning. File writes and terminal execution are forbidden (0 write/exec).",
-            doRules: [
-              `Stay within the ${meta.contextBudget.toLocaleString("en-US")} context budget and 128,000 output cap.`,
-              "State uncertainties explicitly and distinguish verified evidence from hypotheses.",
-              "Operate strictly within discipline boundaries.",
-            ],
-            dontRules: [
-              "Never execute commands or write files from Chat mode.",
-              "Never treat finish_reason=length as a successful completion.",
-              "Never claim separate trained weights; all profiles run on subq-savant-1.4.",
-            ],
-          },
+          rules: who
+            ? { authorityBoundary: who.authorityBoundary, doRules: who.doRules, dontRules: who.dontRules }
+            : {
+              authorityBoundary:
+                "Chat surface only: conversation, analysis, and structured reasoning. File writes and terminal execution are forbidden (0 write/exec).",
+              doRules: [
+                `Stay within the ${meta.contextBudget.toLocaleString("en-US")} context budget and 128,000 output cap.`,
+                "State uncertainties explicitly and distinguish verified evidence from hypotheses.",
+                "Operate strictly within discipline boundaries.",
+              ],
+              dontRules: [
+                "Never execute commands or write files from Chat mode.",
+                "Never treat finish_reason=length as a successful completion.",
+                "Never claim separate trained weights; all profiles run on subq-savant-1.4.",
+              ],
+              },
           memory: [
             {
               id: `mem-${id}-1`,
@@ -981,7 +981,7 @@ export function loadAgentCatalog(): AgentRecord[] {
             ? saved.effortDefault
             : def.effortDefault,
         rules: fresh && saved.rules ? { ...def.rules, ...saved.rules } : def.rules,
-        skills: Array.isArray(saved.skills) ? saved.skills : def.skills,
+        skills: fresh && Array.isArray(saved.skills) ? saved.skills : def.skills,
         memory: Array.isArray(saved.memory) ? saved.memory : def.memory,
         lessons: Array.isArray(saved.lessons) ? saved.lessons : def.lessons,
         trainingStatus: saved.trainingStatus ?? def.trainingStatus,

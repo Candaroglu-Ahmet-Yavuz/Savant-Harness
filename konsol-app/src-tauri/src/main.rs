@@ -93,6 +93,7 @@ async fn send_chat_stream(
     system: String,
     messages: Vec<engine::ChatMessage>,
     max_tokens: u64,
+    folder: Option<String>,
     on_delta: tauri::ipc::Channel<String>,
 ) -> Result<engine::ChatReply, String> {
     if !catalog::profiles(area).iter().any(|profile| profile.id == model) {
@@ -103,13 +104,29 @@ async fn send_chat_stream(
         Effort::Medium => "high",
         Effort::High => "max",
     };
+    // Files can be read from Work only, and only inside a folder that passes the check.
+    let folder = match folder.filter(|_| area == Area::Work) {
+        Some(path) => Some(open_root(&path)?),
+        None => None,
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, &mut |piece| {
+        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), &mut |piece| {
             let _ = on_delta.send(piece.to_string());
         })
     })
     .await
     .map_err(|_| "The engine request was interrupted.".to_string())?
+}
+
+fn open_root(input: &str) -> Result<std::path::PathBuf, String> {
+    let home = std::env::var_os("HOME").ok_or_else(|| "The home folder is unknown.".to_string())?;
+    harness_core::files::open_root(input, std::path::Path::new(&home))
+}
+
+/// Check a typed folder and give back its full path.
+#[tauri::command]
+fn open_folder(path: String) -> Result<String, String> {
+    Ok(open_root(&path)?.display().to_string())
 }
 
 #[tauri::command]
@@ -130,6 +147,7 @@ fn main() {
             disconnect_key,
             send_chat,
             send_chat_stream,
+            open_folder,
             snap_decide
         ])
         .run(tauri::generate_context!())
