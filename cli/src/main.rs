@@ -501,6 +501,9 @@ enum Command {
         /// One answer per task, without the checking loop.
         #[arg(long)]
         once: bool,
+        /// Allow sandboxed Python during model answers.
+        #[arg(long, conflicts_with = "answers")]
+        python: bool,
     },
     #[command(hide = true)]
     /// Show engine, key, catalog, and version status.
@@ -511,7 +514,7 @@ enum Command {
     },
 }
 
-fn cmd_bench(file: &std::path::Path, out: &std::path::Path, effort: &str, tries: usize, agent: Option<String>, once: bool) -> u8 {
+fn cmd_bench(file: &std::path::Path, out: &std::path::Path, effort: &str, tries: usize, agent: Option<String>, once: bool, python: bool) -> u8 {
     let persona = match agent {
         None => String::new(),
         Some(id) => match find_profile("work", &id) {
@@ -527,9 +530,10 @@ fn cmd_bench(file: &std::path::Path, out: &std::path::Path, effort: &str, tries:
         return 1;
     };
     let effort = effort_label(effort).map(|(_, api)| api).unwrap_or("max");
-    let result = if bench::is_quiz(file) { bench::run_quiz(&key, file, out, effort, &persona) } else if once { bench::run_once(&key, file, out, effort, &persona) } else { bench::run_bench(&key, file, out, effort, tries.clamp(1, 5), &persona) };
+    let result = if bench::is_quiz(file) { bench::run_quiz(&key, file, out, effort, &persona, python) } else if once { bench::run_once(&key, file, out, effort, &persona, python) } else { bench::run_bench(&key, file, out, effort, tries.clamp(1, 5), &persona, python) };
     match result {
         Ok(summary) => {
+            if python { println!("with code execution"); }
             println!("{summary}");
             EXIT_OK as u8
         }
@@ -584,6 +588,8 @@ pub fn send_chat_or_mock(
     stream: Option<&mut dyn FnMut(&str)>,
     // Work only: the folder the model may read.
     folder: Option<&std::path::Path>,
+    python: bool,
+    trace: &mut dyn FnMut(&str),
 ) -> Result<(String, ReplyMetrics, bool), String> {
     let (effort_label, effort_api) = fixed_effort(&profile.id).unwrap_or((effort_label, effort_api));
     let request = harness_core::MockRequest {
@@ -620,14 +626,14 @@ pub fn send_chat_or_mock(
         }
         let mut silent = |_: &str| {};
         // Reading a folder takes several calls, so that answer arrives whole.
-        let streaming = stream.is_some() && folder.is_none();
+        let streaming = stream.is_some() && folder.is_none() && !python;
         let mut reads = Vec::new();
         let show: &mut dyn FnMut(&str) = match stream {
             Some(show) => show,
             None => &mut silent,
         };
-        let mut res = if let Some(root) = folder {
-            let (res, files) = api::chat_reading_folder(&api_key, &sys, history, text, effort_api, root)?;
+        let mut res = if folder.is_some() || python {
+            let (res, files, _) = api::chat_with_tools(&api_key, &sys, history, text, effort_api, folder, python, trace)?;
             reads = files;
             res
         } else if !streaming {
@@ -947,7 +953,7 @@ fn cmd_chat(model: String, effort: String, prompt: Option<String>) -> u8 {
                 return EXIT_RUNTIME;
             }
             let pricing = load_pricing();
-            match send_chat_or_mock("chat", &profile, label, reasoning, &[], &text, 0, &pricing, None, None) {
+            match send_chat_or_mock("chat", &profile, label, reasoning, &[], &text, 0, &pricing, None, None, false, &mut |s| eprintln!("{s}")) {
                 Ok((reply, metrics, is_live)) => {
                     log_usage("chat", &profile.id, label, &metrics);
                     println!("{reply}");
@@ -969,23 +975,36 @@ fn cmd_chat(model: String, effort: String, prompt: Option<String>) -> u8 {
     }
 }
 
+pub fn python_command(text: &str, enabled: &mut bool, show: &mut dyn FnMut(&str)) -> bool {
+    let arg = if text == "/python" { "" } else if let Some(arg) = text.strip_prefix("/python ") { arg.trim() } else { return false; };
+    match arg {
+        "on" => *enabled = true,
+        "off" => *enabled = false,
+        "" => {},
+        _ => { show("Usage: /python on|off"); return true; }
+    }
+    show(if *enabled { "Python on (sandbox, fresh process per call)" } else { "Python off" });
+    true
+}
+
 fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) -> u8 {
     let mut profile = initial.clone();
     let (mut label, mut reasoning) = (effort_label, reasoning);
     let pricing = load_pricing();
     let mut totals = SessionTotals::new(&pricing);
     let mut chat_history: Vec<api::ChatMessage> = Vec::new();
+    let mut python = false;
     if engine_live() {
         println!("subq chat (live subq-savant-1.4) — model {} · Effort {label} (reasoning_effort {reasoning})", profile.id);
-        println!("Commands: /model <name>, /effort <low|high|max>, /usage, /exit. Engine connected.");
+        println!("Commands: /model <name>, /effort <low|high|max>, /usage, /python on|off, /exit. Engine connected.");
     } else {
         println!("subq chat (mock) — model {} · Effort {label} (reasoning_effort {reasoning})", profile.id);
-        println!("Commands: /model <name>, /effort <low|high|max>, /usage, /exit. Engine not connected (mock).");
+        println!("Commands: /model <name>, /effort <low|high|max>, /usage, /python on|off, /exit. Engine not connected (mock).");
     }
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
     loop {
-        print!("> ");
+        print!("[Python {}] > ", if python { "on" } else { "off" });
         let _ = std::io::stdout().flush();
         let line = match lines.next() {
             Some(Ok(l)) => l,
@@ -994,6 +1013,7 @@ fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) 
         let text = line.trim();
         if text.is_empty() { continue; }
         if text == "/exit" { break; }
+        if python_command(text, &mut python, &mut |s| println!("{s}")) { continue; }
         if text == "/usage" {
             print_session_usage(&totals);
             continue;
@@ -1020,7 +1040,7 @@ fn repl(initial: &Profile, effort_label: &'static str, reasoning: &'static str) 
             println!("unknown command '{text}' — use /model, /effort, /usage, /exit");
             continue;
         }
-        match send_chat_or_mock("chat", &profile, label, reasoning, &chat_history, text, totals.context_tokens, &pricing, None, None) {
+        match send_chat_or_mock("chat", &profile, label, reasoning, &chat_history, text, totals.context_tokens, &pricing, None, None, python, &mut |s| eprintln!("{s}")) {
             Ok((reply, metrics, is_live)) => {
                 if is_live {
                     chat_history.push(api::ChatMessage { role: "user".into(), content: text.to_string(), agent: None });
@@ -1048,7 +1068,7 @@ fn cmd_work(model: String, effort: String, task: Option<String>) -> u8 {
         }
     };
     let pricing = load_pricing();
-    match send_chat_or_mock("work", &profile, label, reasoning, &[], &text, 0, &pricing, None, None) {
+    match send_chat_or_mock("work", &profile, label, reasoning, &[], &text, 0, &pricing, None, None, false, &mut |s| eprintln!("{s}")) {
         Ok((reply, metrics, is_live)) => {
             log_usage("work", &profile.id, label, &metrics);
             println!("{reply}");
@@ -1273,6 +1293,7 @@ fn print_shell_help(st: &TermStyle) {
     println!("  /effort <low|high|max>       Set reasoning effort (default: High; legacy light/medium accepted)");
     println!("  /info [model]                Show thinking capability, expertise, context, role");
     println!("  /usage                       Show session token, duration, and cost totals");
+    println!("  /python on|off               Enable sandboxed Python for this session");
     println!("  /help                        Show this command list");
     println!("  /exit                        Quit Savant-Harness CLI");
     println!("  {}", st.dim("Type plain text to chat with the active model."));
@@ -1382,7 +1403,7 @@ enum ReadOutcome {
     Eof,
 }
 
-const SHELL_COMMANDS: [&str; 16] = [
+const SHELL_COMMANDS: [&str; 17] = [
     "/connect",
     "/disconnect",
     "/status",
@@ -1397,6 +1418,7 @@ const SHELL_COMMANDS: [&str; 16] = [
     "/effort",
     "/info",
     "/usage",
+    "/python",
     "/help",
     "/exit",
 ];
@@ -1753,11 +1775,12 @@ fn interactive_shell() -> u8 {
     let mut view = ShellView::Home;
     let mut history: Vec<String> = Vec::new();
     let mut chat_history: Vec<api::ChatMessage> = Vec::new();
+    let mut python = false;
 
     print_shell_banner(&st);
 
     loop {
-        let prompt = format!("{} › ", st.bold(&active.id));
+        let prompt = format!("[Python {}] {} › ", if python { "on" } else { "off" }, st.bold(&active.id));
         let line = if is_tty {
             match read_tty_line(&prompt, &history, &work, &st) {
                 ReadOutcome::Line(l) => l,
@@ -1783,6 +1806,7 @@ fn interactive_shell() -> u8 {
         if text == "/exit" || text == "/quit" {
             break;
         }
+        if python_command(text, &mut python, &mut |s| println!("{s}")) { continue; }
         if text == "/connect" {
             let _ = cmd_connect(!is_tty);
             continue;
@@ -1955,6 +1979,8 @@ fn interactive_shell() -> u8 {
             &pricing,
             None,
             None,
+            python,
+            &mut |s| eprintln!("{s}"),
         ) {
             Ok((reply, metrics, is_live)) => {
                 if is_live {
@@ -1993,7 +2019,7 @@ fn main() -> ExitCode {
         Some(Command::Chat { model, effort, prompt }) => cmd_chat(model, effort, prompt),
         Some(Command::Work { model, effort, task }) => cmd_work(model, effort, task),
         Some(Command::Usage { json }) => cmd_usage(json),
-        Some(Command::Bench { file, out, effort, tries, agent, answers, once }) => match answers {
+        Some(Command::Bench { file, out, effort, tries, agent, answers, once, python }) => match answers {
             Some(answers) => match if bench::is_quiz(&file) { bench::score_quiz(&file, &answers) } else { bench::score(&file, &answers) } {
                 Ok(line) => {
                     println!("{line}");
@@ -2004,7 +2030,7 @@ fn main() -> ExitCode {
                     1
                 }
             },
-            None => cmd_bench(&file, &out, &effort, tries, agent, once),
+            None => cmd_bench(&file, &out, &effort, tries, agent, once, python),
         },
         Some(Command::Doctor { json }) => cmd_doctor(json),
     };

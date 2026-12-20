@@ -24,7 +24,7 @@ pub struct Spent {
 
 /// One engine reply to the exchange so far. The account allows ten requests at
 /// once, so a rate limit is waited out (up to ten minutes).
-fn ask(key: &str, system: &str, effort: &str, turns: &[Turn], spent: &mut Spent) -> Result<String, String> {
+fn ask(key: &str, system: &str, effort: &str, turns: &[Turn], spent: &mut Spent, python: bool) -> Result<String, String> {
     let (last, before) = turns.split_last().ok_or("empty exchange")?;
     let history: Vec<api::ChatMessage> = before
         .iter()
@@ -34,12 +34,19 @@ fn ask(key: &str, system: &str, effort: &str, turns: &[Turn], spent: &mut Spent)
     // A dropped connection is retried a few times, not for ever.
     let mut drops = 2;
     loop {
-        match api::chat_completion_stream(key, system, &history, &last.1, effort, &mut |_| {}) {
-            Ok(reply) => {
-                spent.calls += 1;
+        let reply = if python {
+            api::chat_with_tools(key, system, &history, &last.1, effort, None, true, &mut |s| eprintln!("{s}")).map(|(reply, _, calls)| (reply, calls))
+        } else {
+            api::chat_completion_stream(key, system, &history, &last.1, effort, &mut |_| {}).map(|reply| (reply, 1))
+        };
+        match reply {
+            Ok((reply, calls)) => {
+                spent.calls += calls;
                 spent.tokens += reply.usage.total_tokens;
                 return Ok(reply.content);
             }
+            // Do not replay an entire tool exchange after a partial failure.
+            Err(e) if python => return Err(e),
             Err(e) if e.contains("429") => match waits.next() {
                 Some(s) => std::thread::sleep(Duration::from_secs(s)),
                 None => return Err(e),
@@ -52,9 +59,13 @@ fn ask(key: &str, system: &str, effort: &str, turns: &[Turn], spent: &mut Spent)
 
 /// Solve one task with the loop, as the given agent.
 pub fn solve_task(key: &str, persona: &str, effort: &str, tries: usize, task: &str) -> Result<(Outcome, Spent), String> {
+    solve_task_with_python(key, persona, effort, tries, task, false)
+}
+
+fn solve_task_with_python(key: &str, persona: &str, effort: &str, tries: usize, task: &str, python: bool) -> Result<(Outcome, Spent), String> {
     let system = if persona.is_empty() { CODER } else { persona };
     let mut spent = Spent::default();
-    let outcome = verify::solve(task, tries, &mut |turns| ask(key, system, effort, turns, &mut spent))?;
+    let outcome = verify::solve(task, tries, &mut |turns| ask(key, system, effort, turns, &mut spent, python))?;
     Ok((outcome, spent))
 }
 
@@ -108,9 +119,29 @@ pub fn score(file: &Path, answers: &Path) -> Result<String, String> {
     ))
 }
 
+fn check_execution_mode(out: &Path, python: bool) -> Result<(), String> {
+    let text = match std::fs::read_to_string(out) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    for row in text.lines().filter(|line| !line.trim().is_empty()) {
+        let row: serde_json::Value = serde_json::from_str(row).map_err(|e| e.to_string())?;
+        if (row["execution"] == "with code execution") != python {
+            return Err("Output has results from a different Python mode; choose another --out.".into());
+        }
+    }
+    Ok(())
+}
+
+fn label_execution(row: &mut serde_json::Value, python: bool) {
+    if python { row["execution"] = json!("with code execution"); }
+}
+
 /// One answer per task, no checking loop: the same conditions as a model
 /// that is asked once. Every answer is kept in `out`.
-pub fn run_once(key: &str, file: &Path, out: &Path, effort: &str, persona: &str) -> Result<String, String> {
+pub fn run_once(key: &str, file: &Path, out: &Path, effort: &str, persona: &str, python: bool) -> Result<String, String> {
+    check_execution_mode(out, python)?;
     let system = if persona.is_empty() { CODER } else { persona };
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let items: Vec<Item> = text
@@ -136,18 +167,19 @@ pub fn run_once(key: &str, file: &Path, out: &Path, effort: &str, persona: &str)
                 let Some(item) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                 let mut spent = Spent::default();
                 let asked = Instant::now();
-                let row = match ask(key, system, effort, &[("user", format!("{}\n\n{PLAIN_RULES}", item.prompt))], &mut spent) {
+                let mut row = match ask(key, system, effort, &[("user", format!("{}\n\n{PLAIN_RULES}", item.prompt))], &mut spent, python) {
                     Ok(reply) => {
                         let code = verify::extract_python(&reply);
                         let pass = passes(code.as_deref(), &item.tests);
                         eprintln!("{} {} ({:.0} s)", item.id, if pass { "PASS" } else { "FAIL" }, asked.elapsed().as_secs_f64());
-                        json!({"id": item.id, "pass": pass, "tokens": spent.tokens, "code": code})
+                        json!({"id": item.id, "pass": pass, "tokens": spent.tokens, "calls": spent.calls, "code": code})
                     }
                     Err(e) => {
                         eprintln!("{} ERROR {e}", item.id);
                         json!({"id": item.id, "error": e})
                     }
                 };
+                label_execution(&mut row, python);
                 let mut rows = rows.lock().expect("rows");
                 rows.push(row);
                 // Written as it goes, so a stop loses nothing.
@@ -173,7 +205,8 @@ pub fn run_once(key: &str, file: &Path, out: &Path, effort: &str, persona: &str)
 
 /// Run every task twice: one plain answer, and the loop. The hidden tests only
 /// score the two final programs.
-pub fn run_bench(key: &str, file: &Path, out: &Path, effort: &str, tries: usize, persona: &str) -> Result<String, String> {
+pub fn run_bench(key: &str, file: &Path, out: &Path, effort: &str, tries: usize, persona: &str, python: bool) -> Result<String, String> {
+    check_execution_mode(out, python)?;
     // With an agent, both arms answer as that agent; without, as a bare coder.
     let system = if persona.is_empty() { CODER } else { persona };
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -205,18 +238,19 @@ pub fn run_bench(key: &str, file: &Path, out: &Path, effort: &str, tries: usize,
             scope.spawn(|| loop {
                 let Some(item) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                 let mut plain = Spent::default();
-                let raw = ask(key, system, effort, &[("user", format!("{}\n\n{PLAIN_RULES}", item.prompt))], &mut plain);
+                let raw = ask(key, system, effort, &[("user", format!("{}\n\n{PLAIN_RULES}", item.prompt))], &mut plain, python);
                 let raw_pass = raw.as_ref().is_ok_and(|r| passes(verify::extract_python(r).as_deref(), &item.tests));
-                let looped = solve_task(key, persona, effort, tries, &item.prompt);
-                let row = match (&raw, looped) {
+                let looped = solve_task_with_python(key, persona, effort, tries, &item.prompt, python);
+                let mut row = match (&raw, looped) {
                     (Ok(_), Ok((outcome, spent))) => json!({
                         "id": item.id, "raw_pass": raw_pass, "loop_pass": passes(outcome.code.as_deref(), &item.tests),
                         "verified": outcome.verified, "tries": outcome.tries,
-                        "raw_tokens": plain.tokens, "loop_tokens": spent.tokens, "loop_calls": spent.calls,
+                        "raw_tokens": plain.tokens, "raw_calls": plain.calls, "loop_tokens": spent.tokens, "loop_calls": spent.calls,
                     }),
                     (raw, looped) => json!({"id": item.id, "error": raw.as_ref().err().cloned().or_else(|| looped.err())}),
                 };
                 eprintln!("{row}");
+                label_execution(&mut row, python);
                 let mut rows = rows.lock().expect("rows");
                 rows.push(row);
                 let so_far: String = rows.iter().map(|r| format!("{r}\n")).collect();
@@ -312,7 +346,8 @@ fn quiz_total(total: usize, rows: &[serde_json::Value]) -> String {
 }
 
 /// Ask each question once; a rerun asks only what has no answer yet.
-pub fn run_quiz(key: &str, file: &Path, out: &Path, effort: &str, persona: &str) -> Result<String, String> {
+pub fn run_quiz(key: &str, file: &Path, out: &Path, effort: &str, persona: &str, python: bool) -> Result<String, String> {
+    check_execution_mode(out, python)?;
     let system = if persona.is_empty() { "You answer exam questions carefully." } else { persona };
     let items = quiz_items(file)?;
     let kept: Vec<serde_json::Value> = std::fs::read_to_string(out)
@@ -329,18 +364,19 @@ pub fn run_quiz(key: &str, file: &Path, out: &Path, effort: &str, persona: &str)
             scope.spawn(|| loop {
                 let Some(q) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                 let mut spent = Spent::default();
-                let row = match ask(key, system, effort, &[("user", quiz_prompt(q))], &mut spent) {
+                let mut row = match ask(key, system, effort, &[("user", quiz_prompt(q))], &mut spent, python) {
                     Ok(reply) => {
                         let answer = answer_of(&reply);
                         let pass = right(q, answer.as_deref());
                         eprintln!("{} {}", q.id, if pass { "PASS" } else { "FAIL" });
-                        json!({"id": q.id, "pass": pass, "answer": answer, "tokens": spent.tokens})
+                        json!({"id": q.id, "pass": pass, "answer": answer, "tokens": spent.tokens, "calls": spent.calls})
                     }
                     Err(e) => {
                         eprintln!("{} ERROR {e}", q.id);
                         json!({"id": q.id, "error": e})
                     }
                 };
+                label_execution(&mut row, python);
                 let mut rows = rows.lock().expect("rows");
                 rows.push(row);
                 let so_far: String = rows.iter().map(|r| format!("{r}\n")).collect();
@@ -376,6 +412,19 @@ pub fn score_quiz(file: &Path, answers: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_results_cannot_mix_with_plain_results() {
+        let out = std::env::temp_dir().join(format!("subq-python-mode-{}.jsonl", std::process::id()));
+        let mut row = json!({"id":"synthetic","pass":true});
+        label_execution(&mut row, true);
+        assert_eq!(row["execution"], "with code execution");
+        std::fs::write(&out, format!("{row}\n")).unwrap();
+        let enabled = check_execution_mode(&out, true);
+        let disabled = check_execution_mode(&out, false);
+        std::fs::remove_file(&out).unwrap();
+        assert!(enabled.is_ok() && disabled.is_err());
+    }
 
     #[test]
     fn reads_and_scores_quiz_answers() {

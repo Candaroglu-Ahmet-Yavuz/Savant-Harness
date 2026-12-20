@@ -67,30 +67,74 @@ pub struct ChatMessage {
 /// Rounds of reading before the model has to answer.
 const MAX_READ_ROUNDS: usize = 8;
 
-/// One chat turn in which the model may list and read `root` (never write).
-/// Returns the answer and what was read.
-pub fn chat_reading_folder(
+/// One chat turn with optional folder reading and optional sandboxed Python.
+/// Returns the answer, file read labels and number of model requests.
+pub fn chat_with_tools(
     api_key: &str,
     system_prompt: &str,
     history: &[ChatMessage],
     user_text: &str,
     reasoning_effort: &str,
-    root: &std::path::Path,
-) -> Result<(ChatCompletionResult, Vec<String>), String> {
+    root: Option<&std::path::Path>,
+    python: bool,
+    trace: &mut dyn FnMut(&str),
+) -> Result<(ChatCompletionResult, Vec<String>, usize), String> {
+    chat_tool_loop(system_prompt, history, user_text, reasoning_effort, root, python, trace,
+        &mut |body| chat_raw(api_key, body))
+}
+
+const MAX_PYTHON_CALLS: usize = 4;
+
+fn available_tools(root: Option<&std::path::Path>, python: bool) -> Vec<serde_json::Value> {
+    let mut tools = if root.is_some() {
+        serde_json::from_str(harness_core::files::READ_TOOLS).expect("valid read tools")
+    } else { Vec::new() };
+    if python {
+        tools.push(harness_core::verify::chat_python_tool());
+    }
+    tools
+}
+
+fn safe_log(text: &str) -> String {
+    text.chars().flat_map(|c| {
+        if c.is_control() && c != '\n' && c != '\t' {
+            c.escape_default().collect::<Vec<_>>()
+        } else { vec![c] }
+    }).collect()
+}
+
+fn chat_tool_loop(
+    system_prompt: &str,
+    history: &[ChatMessage],
+    user_text: &str,
+    reasoning_effort: &str,
+    root: Option<&std::path::Path>,
+    python: bool,
+    trace: &mut dyn FnMut(&str),
+    ask: &mut dyn FnMut(&serde_json::Value) -> Result<serde_json::Value, String>,
+) -> Result<(ChatCompletionResult, Vec<String>, usize), String> {
     use serde_json::{json, Value};
-    let mut messages = vec![json!({"role": "system", "content": system_prompt})];
+    let system = if python {
+        format!("{system_prompt}\n\n{}", harness_core::verify::PYTHON_RULE)
+    } else { system_prompt.to_string() };
+    let mut messages = vec![json!({"role": "system", "content": system})];
     messages.extend(history.iter().map(|m| json!({"role": m.role, "content": m.content})));
     messages.push(json!({"role": "user", "content": user_text}));
-    let tools: Value = serde_json::from_str(harness_core::files::READ_TOOLS).map_err(|e| e.to_string())?;
+    let mut python_left = if python { MAX_PYTHON_CALLS } else { 0 };
     let mut usage = LiveUsage { prompt_tokens: 0, cached_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, total_tokens: 0 };
     let (mut answer, mut reads) = (String::new(), Vec::new());
+    let mut requests = 0;
     for round in 0..=MAX_READ_ROUNDS {
         let mut body = json!({"model": ENGINE_MODEL, "messages": messages, "reasoning_effort": reasoning_effort, "max_tokens": DEFAULT_MAX_TOKENS});
         // The last round has no tools, so it must answer.
         if round < MAX_READ_ROUNDS {
-            body["tools"] = tools.clone();
+            let tools = available_tools(root, python_left > 0);
+            if !tools.is_empty() {
+                body["tools"] = json!(tools);
+            }
         }
-        let v = chat_raw(api_key, &body)?;
+        let v = ask(&body)?;
+        requests += 1;
         let u = &v["usage"];
         let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
         usage.prompt_tokens += n(&u["prompt_tokens"]);
@@ -113,15 +157,37 @@ pub fn chat_reading_folder(
         messages.push(json!({"role": "assistant", "content": msg["content"], "tool_calls": calls}));
         for call in &calls {
             let args: Value = serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}")).unwrap_or_default();
-            let (label, output) = harness_core::files::run_read_tool(root, call["function"]["name"].as_str().unwrap_or(""), args["path"].as_str().unwrap_or("."), args["from_line"].as_u64().unwrap_or(1) as usize);
-            reads.push(label);
+            let name = call["function"]["name"].as_str().unwrap_or("");
+            let output = if name == "run_python" {
+                let code = args["code"].as_str();
+                let output = if python_left == 0 {
+                    "ERROR: Python is off or the per-answer call limit is reached.".into()
+                } else {
+                    python_left -= 1;
+                    match code {
+                        Some(code) => match harness_core::verify::run_chat_python(code) {
+                            Ok(run) => format!("{}\n{}", if run.passed { "Exit: success" } else { "Exit: failed" }, run.output),
+                            Err(e) => format!("ERROR: {e}"),
+                        },
+                        None => "ERROR: code must be a string.".into(),
+                    }
+                };
+                trace(&safe_log(&format!("run_python:\n{}\nOutput:\n{output}", code.unwrap_or("(missing code)"))));
+                output
+            } else if let Some(root) = root {
+                let (label, output) = harness_core::files::run_read_tool(root, name, args["path"].as_str().unwrap_or("."), args["from_line"].as_u64().unwrap_or(1) as usize);
+                reads.push(label);
+                output
+            } else {
+                "ERROR: No folder is open.".into()
+            };
             messages.push(json!({"role": "tool", "tool_call_id": call["id"], "content": output}));
         }
     }
     if answer.is_empty() {
-        return Err("The engine read the folder but gave no answer. Ask again.".to_string());
+        return Err("The engine used tools but gave no answer. Ask again.".to_string());
     }
-    Ok((ChatCompletionResult { content: answer, usage }, reads))
+    Ok((ChatCompletionResult { content: answer, usage }, reads, requests))
 }
 
 /// After a switch the model tends to keep the name it reads in earlier replies,
@@ -1059,5 +1125,79 @@ mod whole_reply_tests {
         assert_eq!(reply["usage"]["total_tokens"], 9);
         let (plain, status) = super::whole_reply("{\"detail\":\"no\"}\n__HTTP__402".as_bytes());
         assert_eq!((plain.unwrap_err().as_str(), status), ("{\"detail\":\"no\"}", 402));
+    }
+}
+
+#[cfg(test)]
+mod python_tool_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn call(code: &str) -> serde_json::Value {
+        json!({"id":"p1","type":"function","function":{"name":"run_python","arguments":json!({"code":code}).to_string()}})
+    }
+
+    #[test]
+    fn off_omits_python_even_with_folder_and_refuses_unsolicited_call() {
+        assert!(available_tools(None, false).is_empty());
+        let tools = available_tools(Some(std::path::Path::new(".")), false);
+        assert_eq!(tools.len(), 2);
+        assert!(tools.iter().all(|t| t["function"]["name"] != "run_python"));
+        let mut round = 0;
+        let mut traces = Vec::new();
+        let (reply, _, _) = chat_tool_loop("system", &[], "question", "max", None, false,
+            &mut |s| traces.push(s.to_string()), &mut |body| {
+                assert!(body.get("tools").is_none());
+                round += 1;
+                Ok(if round == 1 {
+                    json!({"choices":[{"message":{"tool_calls":[call("print(42)")]}}]})
+                } else {
+                    assert!(body["messages"][3]["content"].as_str().unwrap().contains("Python is off"));
+                    json!({"choices":[{"message":{"content":"answer"}}]})
+                })
+            }).unwrap();
+        assert_eq!(reply.content, "answer");
+        assert!(traces[0].contains("Python is off"));
+    }
+
+    #[test]
+    fn on_runs_and_returns_output_in_both_folder_modes() {
+        for root in [None, Some(std::path::Path::new("."))] {
+            let mut round = 0;
+            let mut traces = Vec::new();
+            let (reply, _, _) = chat_tool_loop("system", &[], "question", "max", root, true,
+                &mut |s| traces.push(s.to_string()), &mut |body| {
+                    assert!(body["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "run_python"));
+                    round += 1;
+                    Ok(if round == 1 {
+                        json!({"choices":[{"message":{"tool_calls":[call("print(6*7)")]}}]})
+                    } else {
+                        assert!(body["messages"][3]["content"].as_str().unwrap().contains("Exit: success\n42"));
+                        json!({"choices":[{"message":{"content":"42"}}]})
+                    })
+                }).unwrap();
+            assert_eq!(reply.content, "42");
+            assert!(traces[0].contains("print(6*7)") && traces[0].contains("42"));
+        }
+    }
+
+    #[test]
+    fn python_cap_counts_each_call_in_one_batch() {
+        let mut round = 0;
+        let mut traces = Vec::new();
+        // Invalid arguments consume budget without running any programs.
+        let bad = json!({"id":"p","function":{"name":"run_python","arguments":"{}"}});
+        chat_tool_loop("system", &[], "question", "max", None, true,
+            &mut |s| traces.push(s.to_string()), &mut |body| {
+                round += 1;
+                Ok(if round == 1 {
+                    json!({"choices":[{"message":{"tool_calls":vec![bad.clone(); MAX_PYTHON_CALLS + 1]}}]})
+                } else {
+                    assert!(body.get("tools").is_none());
+                    assert!(body["messages"][3 + MAX_PYTHON_CALLS]["content"].as_str().unwrap().contains("call limit"));
+                    json!({"choices":[{"message":{"content":"answer"}}]})
+                })
+            }).unwrap();
+        assert_eq!(traces.len(), MAX_PYTHON_CALLS + 1);
     }
 }

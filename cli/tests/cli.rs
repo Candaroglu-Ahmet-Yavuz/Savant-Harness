@@ -668,3 +668,20 @@ printf '%s\n200\n' '{"data":[{"id":"subq-savant-1.4"},{"id":"subq-savant-latest"
 
 
 
+
+#[test]
+fn python_switch_is_session_local_and_off_by_default() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_subq"))
+        .env("SUBQ_FORCE_MOCK", "1")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().unwrap();
+    child.stdin.as_mut().unwrap().write_all(b"/python on\n/python invalid\n/python off\n/exit\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let text = stdout(&out);
+    let off = text.find("[Python off]").unwrap();
+    let on = text.find("[Python on]").unwrap();
+    assert!(off < on && text[on..].contains("[Python off]"), "{text}");
+    assert!(text.contains("Usage: /python on|off"), "{text}");
+}

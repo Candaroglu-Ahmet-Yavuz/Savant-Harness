@@ -137,7 +137,7 @@ pub struct CmdSpec {
     pub desc: &'static str,
 }
 
-pub const TUI_COMMANDS: [CmdSpec; 20] = [
+pub const TUI_COMMANDS: [CmdSpec; 21] = [
     CmdSpec { name: "/connect", desc: "Connect SubQ API key (hidden input -> keyring)" },
     CmdSpec { name: "/disconnect", desc: "Remove stored SubQ API key from keyring" },
     CmdSpec { name: "/status", desc: "Show connection status, masked key & models" },
@@ -145,6 +145,7 @@ pub const TUI_COMMANDS: [CmdSpec; 20] = [
     CmdSpec { name: "/models-live", desc: "Query GET /v1/models for live account models" },
     CmdSpec { name: "/crew", desc: "List live herdr terminals via `hc ls`" },
     CmdSpec { name: "/peek", desc: "Read last 40 lines of a terminal: /peek <t>" },
+    CmdSpec { name: "/python", desc: "Sandboxed Python: /python on|off" },
     CmdSpec { name: "/folder", desc: "Let Work agents read a folder: /folder <path> | off" },
     CmdSpec { name: "/verify", desc: "Write code, run it in a sandbox, fix until the checks pass: /verify <task>" },
     CmdSpec { name: "/do", desc: "SubQ works in this folder (asks [y/N] before writes/commands): /do <task>" },
@@ -273,6 +274,7 @@ struct TuiApp {
     agent_pending: Option<agent::PendingCall>,
     /// Kept for this run only: the folder Work agents may read.
     folder: Option<std::path::PathBuf>,
+    python: bool,
 }
 
 impl TuiApp {
@@ -308,6 +310,7 @@ impl TuiApp {
             agent: None,
             agent_pending: None,
             folder: None,
+            python: false,
         };
         app.push_welcome();
         app
@@ -724,6 +727,8 @@ impl TuiApp {
         let pricing = self.pricing;
         let (label, effort, context) = (self.eff_label, self.eff_api, self.totals.context_tokens);
         let folder = self.folder.clone();
+        let python = self.python;
+        let mut python_log = Vec::new();
         // Chat routers can be picked with /use; everything else is a Work agent.
         let area = if find_profile("work", &active.id).is_some() { "work" } else { "chat" };
         let mut written = false;
@@ -752,9 +757,12 @@ impl TuiApp {
             &pricing,
             Some(&mut show),
             folder.as_deref(),
+            python,
+            &mut |s| python_log.push(s.to_string()),
         );
         // The finished reply replaces what was streamed (or the waiting note).
         self.lines.truncate(at);
+        for entry in python_log { self.push(LineStyle::Dim, entry); }
         match result {
             Ok((reply, metrics, is_live)) => {
                 self.connected = is_live;
@@ -933,6 +941,12 @@ impl TuiApp {
         }
         if text == "/use" {
             self.open_picker();
+            return false;
+        }
+        if text == "/python" || text.starts_with("/python ") {
+            let mut message = String::new();
+            crate::python_command(text, &mut self.python, &mut |s| message = s.to_string());
+            self.push(LineStyle::Dim, message);
             return false;
         }
         if text == "/folder" || text.starts_with("/folder ") {
@@ -1356,7 +1370,8 @@ impl TuiApp {
         };
         let model_part = models::single_summary(&self.active.id, self.eff_label);
         let left = format!(
-            " {} · {} · {} · {} req · {}{} tok · {:.2} s · {}",
+            " Python {} · {} · {} · {} · {} req · {}{} tok · {:.2} s · {}",
+            if self.python { "on" } else { "off" },
             conn_short,
             model_part,
             self.active.context,

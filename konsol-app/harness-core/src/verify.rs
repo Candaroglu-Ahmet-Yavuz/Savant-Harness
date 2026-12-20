@@ -48,19 +48,41 @@ fn tail(text: &str) -> String {
     text.chars().skip(skip).collect()
 }
 
+/// bwrap stays visible inside as a process, so it must not carry the host's
+/// environment: a program could read keys from /proc/<pid>/environ.
+fn clean_env(command: &mut Command) {
+    command.env_clear().env("PATH", "/usr/bin:/bin");
+}
+
+fn sandbox() -> Command {
+    let mut command = Command::new("bwrap");
+    clean_env(&mut command);
+    command
+        .args(["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr"])
+        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"])
+        .args(["--proc", "/proc", "--dev", "/dev"]);
+    command
+}
+
 fn in_sandbox(dir: &Path, script: &str) -> Result<Run, String> {
     let shell = format!(
         "prlimit --as=1000000000 --fsize=1000000 timeout -s KILL {SECONDS} python3 -B {script} >out 2>&1; echo $? >code"
     );
-    let done = Command::new("bwrap")
-        .args(["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr"])
-        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"])
-        .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind"])
+    let done = sandbox()
+        .args(["--tmpfs", "/tmp", "--bind"])
         .arg(dir)
         .args(["/work", "--chdir", "/work", "--clearenv", "--setenv", "PATH", "/usr/bin", "/usr/bin/sh", "-c", &shell])
         .output()
         .map_err(|_| "No sandbox (bubblewrap) on this computer, so the code was not run.".to_string())?;
-    let read = |name: &str| std::fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    // The program can write here: a link it left behind would be followed on
+    // the host, outside the sandbox. Read plain files only.
+    let read = |name: &str| {
+        let path = dir.join(name);
+        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+            return String::new();
+        }
+        std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+    };
     let code = read("code");
     if code.is_empty() {
         return Err(format!("The sandbox did not start: {}", tail(&String::from_utf8_lossy(&done.stderr))));
@@ -103,6 +125,98 @@ pub fn run_python(solution: &str, checks: Option<&str>) -> Result<Run, String> {
         run.output = run.output.replace(&done, "").trim_end().to_string();
         Ok(run)
     })
+}
+
+/// Chat programs are untrusted. Refuse process creation (including threads)
+/// before executing any model code. The filter survives exec and cannot be
+/// removed. Failure to load libseccomp or the filter stops the program.
+const CHAT_LAUNCHER: &str = r#"
+import ctypes as c
+import errno
+import runpy
+lib = c.CDLL("libseccomp.so.2")
+lib.seccomp_init.argtypes = [c.c_uint32]
+lib.seccomp_init.restype = c.c_void_p
+lib.seccomp_syscall_resolve_name.argtypes = [c.c_char_p]
+lib.seccomp_syscall_resolve_name.restype = c.c_int
+lib.seccomp_rule_add.argtypes = [c.c_void_p, c.c_uint32, c.c_int, c.c_uint]
+lib.seccomp_load.argtypes = [c.c_void_p]
+lib.seccomp_release.argtypes = [c.c_void_p]
+ctx = lib.seccomp_init(0x7fff0000)
+if not ctx:
+    raise RuntimeError("Cannot initialize the sandbox process filter")
+for name in ("clone", "clone3", "fork", "vfork", "execve", "execveat",
+             "unshare", "setns", "ptrace", "process_vm_writev", "pidfd_send_signal",
+             "kill", "tkill", "tgkill", "io_uring_setup"):
+    nr = lib.seccomp_syscall_resolve_name(name.encode())
+    if nr != -1 and lib.seccomp_rule_add(ctx, 0x00050000 | errno.EPERM, nr, 0) != 0:
+        raise RuntimeError("Cannot block " + name)
+if lib.seccomp_load(ctx) != 0:
+    raise RuntimeError("Cannot load the sandbox process filter")
+lib.seccomp_release(ctx)
+runpy.run_path("/work/solution.py", run_name="__main__")
+"#;
+
+/// Added to the system prompt when the run_python tool is offered.
+pub const PYTHON_RULE: &str = "## Using run_python\nUse it for exact arithmetic, equations, unit conversions, real-versus-ideal comparisons, counting, grid transformations (test your rule on every example before predicting) and checking numeric options against the question. Do not use it for recall, reading, literary or legal judgement, or opinion. Before trusting output, check that every constant, sign, unit and boundary matches the question, and test a known or small case; for \"first\" or \"smallest\" scan from the start; never hard-code an option just to print it. Each call is a fresh process. If a run fails, fix the cause once and rerun; after two failures solve without it and say the calculation was not verified by code.";
+
+pub const MAX_CHAT_CODE_BYTES: usize = 32_000;
+const CHAT_OUTPUT_BYTES: u64 = 1_000_000;
+
+/// One fresh, isolated Python process for a chat tool call. No open project
+/// folder is mounted, even when the caller has one. Output is combined.
+pub fn run_chat_python(code: &str) -> Result<Run, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    if code.len() > MAX_CHAT_CODE_BYTES {
+        return Err("Python code exceeds 32 KB.".into());
+    }
+    with_scratch(&[("solution.py", code), ("launch.py", CHAT_LAUNCHER)], |dir| {
+        let out = std::fs::File::create(dir.join("out")).map_err(|e| e.to_string())?;
+        let error = out.try_clone().map_err(|e| e.to_string())?;
+        let mut command = sandbox();
+        command.args(["--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--size", "16000000",
+            "--tmpfs", "/tmp", "--remount-ro", "/dev", "--ro-bind"]).arg(dir)
+            .args(["/work", "--chdir", "/work", "--remount-ro", "/", "--clearenv",
+                "--setenv", "PATH", "/usr/bin", "--setenv", "OPENBLAS_NUM_THREADS", "1",
+                "/usr/bin/prlimit", "--as=1000000000", "--fsize=1000000", "--nofile=64",
+                "--core=0", "--cpu=10", "/usr/bin/python3", "-I", "-B", "-u", "/work/launch.py"]);
+        // A host-side deadline also covers sandbox startup and native code.
+        let mut child = Command::new("timeout");
+        clean_env(&mut child);
+        child.args(["-s", "KILL", "12", "bwrap"]).args(command.get_args())
+            .stdin(Stdio::null()).stdout(out).stderr(error);
+        let status = child.status().map_err(|e| format!("No sandbox run: {e}"))?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(dir.join("out")).map_err(|e| e.to_string())?
+            .take(CHAT_OUTPUT_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        let raw = String::from_utf8_lossy(&bytes);
+        let mut output = tail(&raw);
+        if raw.chars().count() > SHOWN || bytes.len() as u64 >= CHAT_OUTPUT_BYTES {
+            output.insert_str(0, "[output truncated]\n");
+        }
+        use std::os::unix::process::ExitStatusExt;
+        if matches!(status.code(), Some(124 | 137 | 152)) || matches!(status.signal(), Some(9 | 24)) {
+            output.push_str("\n[stopped: time or resource limit]");
+        }
+        Ok(Run { passed: status.success(), output })
+    })
+}
+
+/// Tool definition with an import probe performed in the same sandbox, once
+/// per process. A failed probe is reported honestly, never guessed.
+pub fn chat_python_tool() -> serde_json::Value {
+    static LIBRARIES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let libraries = LIBRARIES.get_or_init(|| {
+        let probe = "import importlib\nfor m in ('math','cmath','fractions','decimal','statistics','numpy','sympy','scipy','mpmath'):\n try:\n  importlib.import_module(m)\n except Exception:\n  continue\n print(m)";
+        match run_chat_python(probe) {
+            Ok(run) if run.passed => format!("Available math libraries (import checked): {}.", run.output.lines().collect::<Vec<_>>().join(", ")),
+            _ => "Math library availability could not be verified in the sandbox.".into(),
+        }
+    });
+    serde_json::json!({"type":"function","function":{"name":"run_python",
+        "description":format!("Run Python for calculations and checks. Each call is a fresh process; no saved state, network, home or project files. 12 second deadline, 1 GB address space, bounded output. {libraries} Print the result."),
+        "parameters":{"type":"object","properties":{"code":{"type":"string","description":"Complete Python code to execute."}},"required":["code"],"additionalProperties":false}}})
 }
 
 /// One check that did not hold: the lines it spans and what happened.
@@ -292,6 +406,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chat_reports_import_checked_math_libraries() {
+        let tool = chat_python_tool();
+        let description = tool["function"]["description"].as_str().unwrap();
+        println!("{description}");
+        assert!(description.contains("Available math libraries (import checked):") && description.contains("fractions"), "{description}");
+    }
+
+    #[test]
+    fn chat_computes_fresh_and_returns_traceback() {
+        let good = run_chat_python("import math, fractions; print(math.isqrt(144), fractions.Fraction(1, 3))").unwrap();
+        assert!(good.passed && good.output.contains("12 1/3"), "{good:?}");
+        assert!(run_chat_python("open('/tmp/marker', 'w').write('x')").unwrap().passed);
+        let fresh = run_chat_python("import os; assert not os.path.exists('/tmp/marker')").unwrap();
+        assert!(fresh.passed, "{fresh:?}");
+        let bad = run_chat_python("raise ValueError('bad calculation')").unwrap();
+        assert!(!bad.passed && bad.output.contains("Traceback") && bad.output.contains("ValueError: bad calculation"), "{bad:?}");
+    }
+
+    #[test]
+    fn chat_no_home_or_network() {
+        let result = run_chat_python("import os, socket\nassert not os.path.exists('/home') and 'HOME' not in os.environ\ntry:\n socket.create_connection(('1.1.1.1', 53), 2)\nexcept OSError:\n pass\nelse:\n raise RuntimeError('network open')").unwrap();
+        assert!(result.passed, "{result:?}");
+    }
+
+    #[test]
+    fn chat_time_and_output_limits() {
+        let loud = run_chat_python("print('x' * 2000000)").unwrap();
+        assert!(loud.output.contains("output truncated") && loud.output.chars().count() < 1600, "{loud:?}");
+        let started = std::time::Instant::now();
+        let slow = run_chat_python("while True: pass").unwrap();
+        assert!(!slow.passed && slow.output.contains("limit") && started.elapsed().as_secs() < 16, "{slow:?}");
+    }
+
+    #[test]
+    fn chat_blocks_process_bomb_and_caps_memory() {
+        let result = run_chat_python("import os, errno\ntry:\n while True: os.fork()\nexcept OSError as e:\n assert e.errno == errno.EPERM\n print('fork blocked')").unwrap();
+        assert!(result.passed && result.output.contains("fork blocked"), "{result:?}");
+        let memory = run_chat_python("try:\n x = bytearray(2_000_000_000)\nexcept MemoryError:\n print('memory blocked')").unwrap();
+        assert!(memory.passed && memory.output.contains("memory blocked"), "{memory:?}");
+    }
+
+    #[test]
     fn a_program_passes_or_fails_by_really_running() {
         assert!(run_python("print(1)", None).unwrap().passed);
         let bad = run_python("assert 1 == 2, 'nope'", None).unwrap();
@@ -368,5 +524,31 @@ mod tests {
         })
         .unwrap();
         assert!(!out.verified && out.tries == 2 && out.code.is_some() && out.problem.contains("failed"), "{out:?}");
+    }
+}
+
+#[cfg(test)]
+mod host_secrets {
+    use super::*;
+
+    const PROBE: &str = "import os\ndata = b''\nfor p in os.listdir('/proc'):\n    if p.isdigit():\n        try:\n            data += open(f'/proc/{p}/environ', 'rb').read()\n        except OSError:\n            pass\nprint('LEAK' if b'host-only-value' in data else 'clean')";
+
+    #[test]
+    fn neither_sandbox_shows_the_host_environment() {
+        // SAFETY: the variable is read by no other test.
+        unsafe { std::env::set_var("SAVANT_HOST_PROBE", "host-only-value") };
+        let chat = run_chat_python(PROBE).unwrap();
+        let check = run_python(PROBE, None).unwrap();
+        assert_eq!((chat.output.trim(), check.output.trim()), ("clean", "clean"));
+    }
+
+    #[test]
+    fn a_link_left_by_the_program_is_not_followed() {
+        let secret = std::env::temp_dir().join(format!("savant-secret-{}", std::process::id()));
+        std::fs::write(&secret, "host-only-value").unwrap();
+        let code = format!("import os\nos.remove('/work/out')\nos.symlink('{}', '/work/out')", secret.display());
+        let run = run_python(&code, None);
+        std::fs::remove_file(&secret).unwrap();
+        assert!(!format!("{run:?}").contains("host-only-value"), "{run:?}");
     }
 }
