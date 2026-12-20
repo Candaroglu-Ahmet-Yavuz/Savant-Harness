@@ -24,6 +24,66 @@ fn wheel(seq: &[u8]) -> Option<bool> {
     (button & 64 != 0 && button & 2 == 0).then_some(button & 1 == 0)
 }
 
+/// Keys typed while SubQ worked, read again once it has answered.
+type Queued = std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u8>>>;
+
+/// The terminal, with the queued keys served first.
+struct Typed<R> {
+    queued: Queued,
+    inner: R,
+}
+
+impl<R: std::io::Read> std::io::Read for Typed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match (buf.is_empty(), self.queued.borrow_mut().pop_front()) {
+            (false, Some(byte)) => {
+                buf[0] = byte;
+                Ok(1)
+            }
+            _ => self.inner.read(buf),
+        }
+    }
+}
+
+/// While an answer is awaited the wheel and PgUp/PgDn still scroll; every
+/// other key is kept for later. Returns true if the view moved.
+fn busy_keys(bytes: &[u8], scroll: &mut usize, queued: &mut std::collections::VecDeque<u8>) -> bool {
+    let (mut i, before) = (0, *scroll);
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"\x1b[") {
+            if let Some(end) = bytes[i + 2..].iter().position(|b| (0x40..=0x7e).contains(b)) {
+                let seq = &bytes[i + 2..=i + 2 + end];
+                match seq {
+                    b"5~" => *scroll = scroll.saturating_add(8),
+                    b"6~" => *scroll = scroll.saturating_sub(8),
+                    mouse if mouse.first() == Some(&b'<') => match wheel(mouse) {
+                        Some(true) => *scroll = scroll.saturating_add(WHEEL_LINES),
+                        Some(false) => *scroll = scroll.saturating_sub(WHEEL_LINES),
+                        None => {}
+                    },
+                    _ => queued.extend(&bytes[i..=i + 2 + end]),
+                }
+                i += 3 + end;
+                continue;
+            }
+        }
+        queued.push_back(bytes[i]);
+        i += 1;
+    }
+    *scroll != before
+}
+
+/// Whatever is waiting on the terminal right now, without blocking.
+fn waiting_input() -> Vec<u8> {
+    let mut ready = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+    let mut buf = [0u8; 512];
+    if unsafe { libc::poll(&mut ready, 1, 0) } <= 0 {
+        return Vec::new();
+    }
+    let n = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
+    buf[..usize::try_from(n).unwrap_or(0)].to_vec()
+}
+
 struct TuiGuard {
     fd: libc::c_int,
     orig: libc::termios,
@@ -255,6 +315,7 @@ struct TuiApp {
     lines: Vec<StyledLine>,
     chat_history: Vec<api::ChatMessage>,
     scroll_offset: usize, // lines scrolled UP from bottom (0 = pinned to latest)
+    typeahead: Queued,
     pricing: Pricing,
     totals: SessionTotals,
 
@@ -295,6 +356,7 @@ impl TuiApp {
             lines: Vec::new(),
             chat_history: Vec::new(),
             scroll_offset: 0,
+            typeahead: Queued::default(),
             pricing,
             totals,
             buf: Vec::new(),
@@ -731,35 +793,73 @@ impl TuiApp {
         let mut python_log = Vec::new();
         // Chat routers can be picked with /use; everything else is a Work agent.
         let area = if find_profile("work", &active.id).is_some() { "work" } else { "chat" };
-        let mut written = false;
-        let mut drawn = std::time::Instant::now();
-        let mut show = |piece: &str| {
-            if !written {
-                written = true;
-                self.lines[at] = StyledLine { text: String::new(), style: LineStyle::Bold };
+        // The request runs on its own thread, so the screen stays alive: it can
+        // be scrolled and resized while SubQ works.
+        enum Busy {
+            Text(String),
+            Log(String),
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<Busy>();
+        let result = std::thread::scope(|scope| {
+            let (active, history, pricing, folder) = (&active, &history, &pricing, &folder);
+            let worker = scope.spawn(move || {
+                let log = tx.clone();
+                let mut show = |piece: &str| {
+                    let _ = tx.send(Busy::Text(piece.to_string()));
+                };
+                send_chat_or_mock(area, active, label, effort, history, text, context, pricing, Some(&mut show), folder.as_deref(), python, &mut |s| {
+                    let _ = log.send(Busy::Log(s.to_string()));
+                })
+            });
+            let started = std::time::Instant::now();
+            let (mut written, mut dirty, mut seconds) = (false, false, 0);
+            let mut size = term_size();
+            loop {
+                let finished = worker.is_finished();
+                while let Ok(busy) = rx.try_recv() {
+                    match busy {
+                        Busy::Log(entry) => python_log.push(entry),
+                        Busy::Text(piece) => {
+                            let width = size.0.saturating_sub(2);
+                            if !written {
+                                written = true;
+                                self.lines[at] = StyledLine { text: String::new(), style: LineStyle::Bold };
+                            }
+                            let before = wrap_text(&self.lines[at].text, width).len();
+                            self.lines[at].text.push_str(&piece);
+                            // Scrolled up: keep what is being read in place.
+                            if self.scroll_offset > 0 {
+                                self.scroll_offset += wrap_text(&self.lines[at].text, width).len().saturating_sub(before);
+                            }
+                            dirty = true;
+                        }
+                    }
+                }
+                if finished {
+                    break;
+                }
+                let keys = waiting_input();
+                if !keys.is_empty() {
+                    dirty |= busy_keys(&keys, &mut self.scroll_offset, &mut self.typeahead.borrow_mut());
+                }
+                if !written && started.elapsed().as_secs() != seconds {
+                    seconds = started.elapsed().as_secs();
+                    self.lines[at].text = format!("SubQ is working… {seconds} s");
+                    dirty = true;
+                }
+                let now = term_size();
+                if now != size {
+                    size = now;
+                    dirty = true;
+                }
+                if dirty {
+                    dirty = false;
+                    self.render(size.0, size.1);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
             }
-            self.lines[at].text.push_str(piece);
-            // A redraw per piece would flicker; twenty a second is enough.
-            if drawn.elapsed() >= std::time::Duration::from_millis(50) {
-                drawn = std::time::Instant::now();
-                let (cols, rows) = term_size();
-                self.render(cols, rows);
-            }
-        };
-        let result = send_chat_or_mock(
-            area,
-            &active,
-            label,
-            effort,
-            &history,
-            text,
-            context,
-            &pricing,
-            Some(&mut show),
-            folder.as_deref(),
-            python,
-            &mut |s| python_log.push(s.to_string()),
-        );
+            worker.join().unwrap_or_else(|_| Err("The request stopped unexpectedly.".to_string()))
+        });
         // The finished reply replaces what was streamed (or the waiting note).
         self.lines.truncate(at);
         for entry in python_log { self.push(LineStyle::Dim, entry); }
@@ -787,8 +887,8 @@ impl TuiApp {
                 self.push(LineStyle::Bold, format!("error: {e}"));
             }
         }
+        // Someone reading further up stays there; the header shows how far.
         self.push_blank();
-        self.scroll_offset = 0;
     }
 
     /// Returns true if the user requested exit.
@@ -1420,7 +1520,7 @@ pub fn run_tui() -> u8 {
     let mut last_size = term_size();
     app.render(last_size.0, last_size.1);
 
-    let mut reader = stdin.lock();
+    let mut reader = Typed { queued: app.typeahead.clone(), inner: stdin.lock() };
     loop {
         let cur_size = term_size();
         if cur_size != last_size {
@@ -1832,5 +1932,26 @@ mod tests {
         assert_eq!(approx_tokens(""), 0);
         assert_eq!(approx_tokens("abcd"), 1);
         assert_eq!(approx_tokens("abcdefgh"), 2);
+    }
+}
+
+#[cfg(test)]
+mod busy_input {
+    use super::*;
+
+    #[test]
+    fn wheel_and_pages_scroll_while_other_keys_wait() {
+        let (mut scroll, mut queued) = (0, std::collections::VecDeque::new());
+        assert!(busy_keys(b"\x1b[<64;10;5M", &mut scroll, &mut queued));
+        assert_eq!(scroll, WHEEL_LINES);
+        assert!(busy_keys(b"\x1b[5~hi\x1b[A\r", &mut scroll, &mut queued));
+        assert_eq!(scroll, WHEEL_LINES + 8);
+        assert!(!busy_keys(b"\x1b[<0;3;3M", &mut scroll, &mut queued));
+        assert_eq!(queued.iter().copied().collect::<Vec<u8>>(), b"hi\x1b[A\r");
+        let mut typed = Typed { queued: Queued::default(), inner: &b"z"[..] };
+        typed.queued.borrow_mut().extend(b"a");
+        let mut all = String::new();
+        std::io::Read::read_to_string(&mut typed, &mut all).unwrap();
+        assert_eq!(all, "az");
     }
 }
