@@ -72,7 +72,23 @@ One run per row, a clean chat each time. "Bare engine" is SubQ Savant 1.4 in ano
 
 The fifth question is 4890, where we believe the key is wrong (see below); our answer counts as wrong in this table.
 
-**Read this with care.** The field notes were written after studying these very questions, so the last two rows show that the mistakes were corrected, not that the agent became better in general. Each version ran once, and the same version has answered question 1561 both rightly and wrongly. The coach table and the option scoring that are now in the identity were added after these runs and are not measured yet. In the last full ten-question round, before these changes, the agent scored 6/10 and the bare engine 7/10; on the ten decision questions both scored 10/10.
+**Read this with care.** The field notes were written after studying these very questions, so the last two rows show that the mistakes were corrected, not that the agent became better in general. Each version ran once, and the same version has answered question 1561 both rightly and wrongly. The coach table and the option scoring that are now in the identity were added after these runs; their separate effect is not measured. In the last full ten-question round, before these changes, the agent scored 6/10 and the bare engine 7/10; on the ten decision questions both scored 10/10.
+
+## All ten MMLU-Pro questions, latest identity (December 20, 2026)
+
+One run, two messages of five questions, each asking for a score per option.
+
+| Who | Correct of 10 |
+|---|---|
+| SUB-Q6.4-Robust, earlier the same day | 6 |
+| Bare engine, another client | 7 |
+| **SUB-Q6.4-Robust, latest identity** | **8** |
+| Gemini 4 Carbon (High), same ten questions | 8 |
+
+- Five of the ten had been studied: four of them are now right, the fifth is 4890 with the doubtful key.
+- Of the five never studied, four were right. One that had been right became wrong (8960, a numeric initial value problem). A line about checking numeric options was added afterwards and is not measured.
+- The option scores came back as 1 for the chosen option and 0 for the rest, so they show the choice, not the reasons.
+- The earlier runs did not ask for scores. One run of ten questions is very small.
 
 ## What changed after these
 

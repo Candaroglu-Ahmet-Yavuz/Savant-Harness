@@ -59,7 +59,7 @@ flowchart TD
 5. Wire the change in, run the tests, install, and ask again.
 6. Write down the result with its limits. A key that looks wrong is not taught.
 
-The retest of five hard questions is in the [success map](SUCCESS-MAP.md). The field notes were written from those questions, and the coach, the option scoring and the thinking methods are **not measured yet**. The next measurement is on unseen questions, with and without them.
+The retest of five hard questions is in the [success map](SUCCESS-MAP.md). The field notes were written from those questions, and the separate effect of the coach, the option scoring and the thinking methods is **not measured yet**. The next measurement is on unseen questions, with and without them.
 
 ## Results
 
