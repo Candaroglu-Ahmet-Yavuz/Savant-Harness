@@ -81,7 +81,7 @@ One run, two messages of five questions, each asking for a score per option.
 | Who | Correct of 10 |
 |---|---|
 | SUB-Q6.4-Robust, earlier the same day | 6 |
-| Bare engine, another client | 7 |
+| SubQ Savant 1.4 without a harness, another client | 7 |
 | **SUB-Q6.4-Robust, latest identity** | **8** |
 | Gemini 4 Carbon (High), same ten questions | 8 |
 
@@ -97,7 +97,7 @@ One run, one window, Max: question 4890 alone, then the other nine in two messag
 
 | Who | Correct of 10 |
 |---|---|
-| Bare engine, another client | 7 |
+| SubQ Savant 1.4 without a harness, another client | 7 |
 | Gemini 4 Carbon (High) | 8 |
 | **SUB-Q6.4-Robust** | **9** |
 
