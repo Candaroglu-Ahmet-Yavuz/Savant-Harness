@@ -54,7 +54,7 @@ subq bench benchmarks/mmlu-pro-10.jsonl --answers benchmarks/answers/mmlu-pro-10
 | `robust-latest` | SUB-Q6.4-Robust, identity and router of commit `4c33b55`, Max, two messages of five, a score asked per option | 8/10 | - |
 | `robust-final` | SUB-Q6.4-Robust, identity and router of the commit that added this row, Max; question 4890 alone, then four and five questions with a score asked per option, in one window | 9/10 | - |
 | `robust-earlier`, `robust` | SUB-Q6.4-Robust earlier the same day, two messages of five | 6/10 | 10/10 |
-| `bare-engine` | **SubQ Savant 1.4** without a harness identity, in another client; its MMLU-Pro answers are from an earlier run asked another way | - | 10/10 |
+| `bare-engine` | **SubQ Savant 1.4** without a harness identity, in another client (decision questions) | - | 10/10 |
 | `bare-engine-2` | **SubQ Savant 1.4** without a harness identity, asked exactly as `robust-final` | 5/10 | - |
 | `gemini-4-carbon` | Gemini 4 Carbon, High, in its own agent | 8/10 | 10/10 |
 
