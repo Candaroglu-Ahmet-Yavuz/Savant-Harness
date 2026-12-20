@@ -2,7 +2,7 @@
 name: code
 title: Programming (HumanEval, LiveBench coding, LiveCodeBench)
 strong: humaneval, livecodebench, function signature, python, implement, kod
-weak: code, algorithm, input, output, def
+weak: code, algorithm, def
 ---
 
 # Programming (HumanEval, LiveBench coding, LiveCodeBench)

@@ -125,6 +125,19 @@ fn library() -> &'static Value {
     LIBRARY.get_or_init(|| serde_json::from_str(include_str!("../../shared/thinking-methods.json")).expect("thinking-methods.json is valid"))
 }
 
+/// Exam questions rarely name a method, so their form chooses: options, formulas.
+fn by_form(text: &str) -> &'static [&'static str] {
+    let text = format!(" {}", text.replace('\n', " "));
+    let options = [" a) ", " b) ", " c) "].iter().all(|mark| text.contains(mark));
+    let formulas = ["$$", "\\frac", "\\("].iter().any(|mark| text.contains(mark));
+    match (options, formulas) {
+        (true, true) => &["first-principles", "reflective"],
+        (true, false) => &["analysis", "reflective"],
+        (false, true) => &["first-principles", "decomposition"],
+        (false, false) => &[],
+    }
+}
+
 /// At most two thinking-method cards for the words of the message.
 /// The file order breaks ties: the narrower methods come first.
 fn thinking(message: &str) -> Option<String> {
@@ -140,6 +153,11 @@ fn thinking(message: &str) -> Option<String> {
         .filter(|(score, _)| *score > 0)
         .collect();
     hits.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    if hits.is_empty() {
+        let fallback = by_form(&text);
+        let all = library()["methods"].as_array()?;
+        hits = fallback.iter().filter_map(|id| all.iter().find(|m| m["id"] == **id)).map(|m| (0, m)).collect();
+    }
     let cards: Vec<String> = hits
         .iter()
         .take(2)
@@ -269,6 +287,20 @@ mod thinking_cards {
                 assert!(thinking(&format!("x {trigger} x")).is_some(), "{trigger}");
             }
         }
+    }
+
+    #[test]
+    fn the_form_of_a_question_chooses_when_no_word_does() {
+        let options = thinking("Which of these fits? A) one B) two C) three").unwrap();
+        assert!(options.contains("Analysis:") && options.contains("Reflective:"));
+        let formula = thinking("Solve $$3x = 6$$ for x.").unwrap();
+        assert!(formula.contains("First principles:"));
+    }
+
+    #[test]
+    fn words_like_input_and_output_do_not_load_the_code_method() {
+        let notes = notes_from(None, METHOD_AGENT, "Which input changes the output of an economy? A) x B) y C) z");
+        assert!(!notes.unwrap_or_default().contains("## Method for this message"));
     }
 
     #[test]

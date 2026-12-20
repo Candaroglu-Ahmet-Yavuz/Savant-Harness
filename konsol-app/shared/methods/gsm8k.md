@@ -2,7 +2,7 @@
 name: gsm8k
 title: Grade-school word problems (GSM8K)
 strong: gsm8k, word problem
-weak: how many, total, each, left
+weak: how many
 ---
 
 # Grade-school word problems (GSM8K)

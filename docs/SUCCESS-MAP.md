@@ -88,6 +88,7 @@ One run, two messages of five questions, each asking for a score per option.
 - Five of the ten had been studied: four of them are now right, the fifth is 4890 with the doubtful key.
 - Of the five never studied, four were right. One that had been right became wrong (8960, a numeric initial value problem). A line about checking numeric options was added afterwards and is not measured.
 - The option scores came back as 1 for the chosen option and 0 for the rest, so they show the choice, not the reasons.
+- Found afterwards: none of the thinking-method cards had been attached to these questions, because their trigger words do not occur in exam questions, and one group without code was given the code method. Both are fixed and not yet measured.
 - The earlier runs did not ask for scores. One run of ten questions is very small.
 
 ## What changed after these
