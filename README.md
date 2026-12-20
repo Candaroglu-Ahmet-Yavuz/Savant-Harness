@@ -10,13 +10,13 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 
 | Benchmark | SUB-Q6.4-Robust | SUB-Q6.4-Zenith | SUB-Q6.4-Savant | Gemini 4 Carbon | SubQ Savant 1.4 |
 |---|---|---|---|---|---|
-| MMLU-Pro (10 questions) | **90%** (9/10) | - | - | 80% (8/10) | 50% (5/10) |
-| Decisions under rules (10 questions) | **100%** (10/10) | - | - | 100% (10/10) | 100% (10/10) |
+| MMLU-Pro (10 questions) | **90%** (9/10) | testing | testing | 80% (8/10) | 50% (5/10) |
+| Decisions under rules (10 questions) | **100%** (10/10) | testing | testing | 100% (10/10) | 100% (10/10) |
 | Python coding, sets 1 and 2 (40 tasks) | 90% (36/40) | 90% (36/40) | 92.5% (37/40) | 100% (40/40) | - |
 | Python coding, set 3 (20 tasks) | 90% (18/20) | 100% (20/20) | 95% (19/20) | not run | - |
-| Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | - | - | - | - | 100% (10/10 at every size) |
+| Facts hidden in documents, 100 thousand to 3 million tokens (10 per size, 5 sizes) | testing | testing | testing | - | 100% (10/10 at every size) |
 
-`-` means not measured. SUB-Q6.4 agents and SubQ Savant 1.4 ran at effort Max, Gemini 4 Carbon at High. SubQ Savant 1.4 is the engine alone, without a harness identity. Not measured yet: GPQA, AIME, ARC-AGI-2, LiveCodeBench and LongBench v2.
+`testing` means our agent is being tested and has no score yet; `-` means not measured. SUB-Q6.4 agents and SubQ Savant 1.4 ran at effort Max, Gemini 4 Carbon at High. SubQ Savant 1.4 is the engine alone, without a harness identity. Our agents are also being tested on GPQA, AIME, ARC-AGI-2, LiveCodeBench and LongBench v2, which have no scores yet.
 
 Read the conditions with the numbers. Each score is one run. Ten questions are too few to rank models: one question is ten points. Five of the ten MMLU-Pro questions were studied before the run, and instructions in the Robust identity were written while studying them, so that row shows mistakes corrected more than general gain. The coding scores were made with the agent identities as they were then, before the coach and the thinking methods. In the coding sets Gemini 4 Carbon scored higher than our agents. You can check the scores yourself: the questions, the recorded answers and the commands to recount them are in [benchmarks](benchmarks/). All conditions and results: [benchmarks](benchmarks/), [contextmaxxing](docs/CONTEXTMAXXING.md), [success map](docs/SUCCESS-MAP.md).
 
