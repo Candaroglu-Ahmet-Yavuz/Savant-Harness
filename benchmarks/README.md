@@ -74,3 +74,8 @@ Run it with your own key in the system keyring: `python3 benchmarks/long_context
 ## Reproduce
 
 `subq bench benchmarks/set2.jsonl --once --as SUB-Q6.4-Savant` asks a set; `--answers file.jsonl` scores saved answers.
+
+## Results of 21 December 2026 (GPQA, AIME 2026, BIG-Bench Extra Hard, ARC-AGI-2, LiveCodeBench, LongBench v2, Python)
+
+The recorded answers of every model are in [`answers/`](answers/) and the sources of the questions are in [SOURCES.md](SOURCES.md). The questions and keys of AIME 2026 and BIG-Bench Extra Hard are in [`aime-2026-15.jsonl`](aime-2026-15.jsonl) and [`bbeh-10.jsonl`](bbeh-10.jsonl), so they can be recounted with `subq bench` (the comparison ignores round and angle brackets and reads a leading option letter such as `(E) only 5`). The scores are in the table at the top of the [README](../README.md).
+

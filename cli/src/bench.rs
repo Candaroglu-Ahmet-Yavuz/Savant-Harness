@@ -317,8 +317,22 @@ fn right(q: &Quiz, answer: Option<&str>) -> bool {
         let parse = |t: &str| serde_json::from_str::<serde_json::Value>(t).ok();
         return parse(a).is_some() && parse(a) == parse(&g);
     }
-    let bare = |t: &str| t.trim().trim_matches(|c: char| "()[]".contains(c)).to_string();
+    let bare = |t: &str| t.trim().trim_matches(|c: char| "()[]<>".contains(c)).to_string();
     let (a, g) = (&bare(a), bare(&g));
+    // A lettered option with its text after it ("(E) only 5") counts as its letter when the key is a single letter.
+    let letter = |t: &str| {
+        let t = t.trim().trim_start_matches('(');
+        let mut chars = t.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), Some(')')) if c.is_ascii_alphabetic() => Some(c.to_string()),
+            _ => None,
+        }
+    };
+    if g.chars().count() == 1 && g.chars().all(|c| c.is_ascii_alphabetic()) {
+        if let Some(l) = letter(a) {
+            return l.eq_ignore_ascii_case(&g);
+        }
+    }
     let number = |t: &str| t.replace([',', ' '], "").parse::<f64>().ok();
     match (number(a), number(&g)) {
         (Some(x), Some(y)) => (x - y).abs() < 1e-9,
@@ -434,6 +448,8 @@ mod tests {
         assert!(right(&q("1000", 0), Some("1,000")) && right(&q("C", 4), Some("c")));
         assert!(!right(&q("C", 4), Some("B")) && !right(&q("33", 0), None));
         assert!(right(&q("(A)", 0), answer_of("ANSWER: A").as_deref()));
+        assert!(right(&q("(E)", 0), Some("(E) only 5")) && !right(&q("(E)", 0), Some("(F) only 5")));
+        assert!(right(&q("yes, unknown, no", 0), Some("<yes, unknown, no>")));
         assert!(right(&q("[[1,2],[3,0]]", 0), answer_of("ANSWER: [[1, 2], [3, 0]]").as_deref()));
         assert!(!right(&q("[[1,2]]", 0), Some("[[2,1]]")));
         assert!(quiz_prompt(&q("A", 2)).contains("\nA. x\nB. x"));
