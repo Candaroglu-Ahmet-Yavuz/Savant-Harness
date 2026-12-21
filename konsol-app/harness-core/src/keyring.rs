@@ -515,8 +515,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let fake = dir.join("fake-secret-tool");
         let argv_log = dir.join("argv.log");
+        // Read stdin first: a helper that exits early closes the pipe while the key is being written.
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nprintf 'STDERR-LEAK-SENTINEL-999\\n' >&2\nexit 17\n",
+            "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > \"{}\"\nprintf 'STDERR-LEAK-SENTINEL-999\\n' >&2\nexit 17\n",
             argv_log.display()
         );
         std::fs::write(&fake, script).unwrap();
