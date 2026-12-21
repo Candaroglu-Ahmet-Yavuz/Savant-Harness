@@ -342,6 +342,22 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 - Dashboard, Calendar, Projects, and a Subagents page with 12 agents and 4 persona bots.
 - Attachments are shown locally only; they are not uploaded.
 
+
+### Desktop workspace additions
+
+- The top bar has conversation tabs and **New tab**.
+- The right panel has **Open file** for read-only local files, including image previews. Double-click a file or folder to insert its path into the message box. **Web** opens embedded pages with their own tabs.
+- **Notebook** has banners, a formatting toolbar and inline images. Link notes to a project or choose notes for an AI conversation. The model receives the selected note text in that conversation at send time (up to 12,000 characters for project notes); identity files are not modified.
+- **Project** and **Notes** buttons in the composer choose project and note context.
+- **Projects** can upload multiple files into `~/Savant-Harness-Projects/<projectId>/`, list their sizes and delete the uploaded copies with confirmation. A project chat opens its configured folder or, if none is configured and files are uploaded, the project's upload folder. The existing read-only tools apply. File content read by the model is sent to SubQ.
+- **Automations** schedules prompts for a chosen model while the app is open.
+- Message actions include **Copy**, **Download**, **Regenerate** and **Edit**.
+- A permission card asks for **Allow** or **Deny** before model-requested code execution.
+- **Dashboard** imports usage records, filters by area and saves CSV exports. **Recents** supports **Pin**. The Light theme uses softer colors.
+
+**Live verification status:** SubQ credits were exhausted during this update. The permission card, Regenerate, delivery of note text to the model and the prompt sent by Automations have not been verified with live model replies. Project file upload and automatic folder selection have been checked statically; a live model-read test is still pending.
+
+
 ## CLI
 
 The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal UI.
@@ -368,6 +384,22 @@ The program runs in a bubblewrap sandbox: no network, no home or project folder,
 ## Quick start
 
 Prerequisites: Rust, Node + pnpm, WebKitGTK 4.1, and a SubQ API key.
+
+Install the desktop app from the main branch:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash
+```
+
+For the CLI only:
+
+```sh
+cargo install --git https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness subq
+```
+
+Installation has only been tested on Linux. macOS and Windows support is being developed on a separate branch. These installer commands have not been rerun as part of this update.
+
+Offline test counts in this update: harness-core 31, CLI 43 unit and 21 integration, desktop app 8 passed (2 live tests ignored).
 
 Desktop app:
 

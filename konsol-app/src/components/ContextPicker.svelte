@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { openFolder } from "../lib/backend";
-  import { activeThread, consoleState, setThreadProject, toggleThreadNote } from "../lib/store.svelte";
+  import { activeThread, consoleState, openProjectFolder, setThreadProject, toggleThreadNote } from "../lib/store.svelte";
   import { notebook } from "../lib/notes.svelte";
 
   const thread = $derived(activeThread());
@@ -12,16 +11,14 @@
   const picked = $derived(thread.noteIds?.length ?? 0);
 
   async function chooseProject(id: string | undefined) {
-    setThreadProject(thread.id, id);
+    const target = thread;
+    setThreadProject(target.id, id);
     message = "";
-    const folder = consoleState.projects.find((p) => p.id === id)?.folder?.trim();
-    if (folder) {
-      try {
-        consoleState.workFolder = await openFolder(folder);
-      } catch (e) {
-        message = `The project folder could not be opened: ${e instanceof Error ? e.message : String(e)}`;
-        return;
-      }
+    try {
+      await openProjectFolder(target);
+    } catch (e) {
+      message = `The project folder could not be opened: ${e instanceof Error ? e.message : String(e)}`;
+      return;
     }
     projectOpen = false;
   }
@@ -41,7 +38,7 @@
         {/each}
       </div>
       {#if message}<p class="folder-error" role="alert">{message}</p>{/if}
-      <p>The notes of this project go to the model in this chat. If the project has a folder, the model can read it (read only).</p>
+      <p>The notes of this project go to the model in this chat. The model can read the project folder or uploaded files (read only).</p>
     </div>
   {/if}
 </div>

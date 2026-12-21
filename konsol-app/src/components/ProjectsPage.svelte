@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { projectFilesList, projectFilesDir, projectFileAdd, projectFileDelete, type ProjectFile } from "../lib/backend";
   import Select from "./Select.svelte";
   import {
     activeProject,
@@ -59,6 +60,71 @@
   let confirmingDelete = $state(false);
 
   const selectedProject = $derived(activeProject());
+
+  let files = $state<ProjectFile[]>([]);
+  let filesDir = $state("");
+  let filesError = $state("");
+  let filesBusy = $state(false);
+  let confirmFile = $state<string | null>(null);
+  let fileInput = $state<HTMLInputElement>();
+  let fileSession = 0;
+
+  $effect(() => {
+    const id = selectedProject?.id;
+    const session = ++fileSession;
+    files = [];
+    filesDir = id ? `~/Savant-Harness-Projects/${id}/` : "";
+    filesError = "";
+    confirmFile = null;
+    filesBusy = Boolean(id);
+    if (id) void loadFiles(id, session);
+  });
+
+  async function loadFiles(id: string, session: number) {
+    try {
+      const [dir, list] = await Promise.all([projectFilesDir(id), projectFilesList(id)]);
+      if (session !== fileSession) return;
+      filesDir = dir;
+      files = list;
+    } catch (e) {
+      if (session === fileSession) filesError = String(e);
+    } finally {
+      if (session === fileSession) filesBusy = false;
+    }
+  }
+
+  async function uploadFiles(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const picked = Array.from(input.files ?? []);
+    input.value = "";
+    const id = selectedProject?.id;
+    if (!id || filesBusy || !picked.length) return;
+    const session = fileSession;
+    filesBusy = true;
+    filesError = "";
+    confirmFile = null;
+    const errors: string[] = [];
+    for (const file of picked) {
+      try { await projectFileAdd(id, file); }
+      catch (e) { errors.push(`${file.name}: ${String(e)}`); }
+    }
+    if (session !== fileSession) return;
+    filesError = errors.join("\n");
+    await loadFiles(id, session);
+  }
+
+  async function deleteFile(name: string) {
+    const id = selectedProject?.id;
+    if (!id || filesBusy) return;
+    if (confirmFile !== name) { confirmFile = name; return; }
+    const session = fileSession;
+    confirmFile = null;
+    filesBusy = true;
+    filesError = "";
+    try { await projectFileDelete(id, name); }
+    catch (e) { if (session === fileSession) filesError = String(e); }
+    if (session === fileSession) await loadFiles(id, session);
+  }
 
   // Reset inline edit/confirm states whenever the selected project changes
   $effect(() => {
@@ -339,6 +405,35 @@
           <span>Top model</span>
           <b class="sm">{detailStats.topModel}</b>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          <h2>Project files <small>{fmt(files.length)}</small></h2>
+          <input type="file" multiple hidden bind:this={fileInput} onchange={uploadFiles} />
+          <button type="button" class="btn-ghost" disabled={filesBusy} onclick={() => fileInput?.click()}>Upload files</button>
+        </div>
+        <p class="hero-folder mono">{filesDir}</p>
+        <p class="muted-sm file-note">Chats in this project can read these files (read only). What the model reads is sent to SubQ.</p>
+        {#if filesError}<p class="file-error" role="alert">{filesError}</p>{/if}
+        {#if files.length}
+          <ul class="chat-list">
+            {#each files as file (file.name)}
+              <li class="file-row">
+                <div class="file-info">
+                  <div class="chat-title" title={file.name}>{file.name}</div>
+                  <div class="chat-meta">{fmt(file.size)} bytes</div>
+                </div>
+                {#if confirmFile === file.name}
+                  <button type="button" class="btn-ghost" onclick={() => (confirmFile = null)}>Cancel</button>
+                {/if}
+                <button type="button" class="btn-danger" disabled={filesBusy} onclick={() => deleteFile(file.name)}>{confirmFile === file.name ? "Confirm delete" : "Delete"}</button>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="muted-sm">{filesBusy ? "Loading files…" : "No files uploaded yet."}</p>
+        {/if}
       </section>
 
       <div class="detail-grid">
@@ -945,6 +1040,18 @@
     color: var(--muted);
     flex-wrap: wrap;
   }
+
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 11px;
+  }
+  .file-info { flex: 1; min-width: 0; }
+  .file-note { margin: 10px 0; }
+  .file-error { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
 
   .mini-bars {
     display: grid;

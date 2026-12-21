@@ -1,4 +1,5 @@
 import {
+  openFolder, projectFilesDir, projectFilesList,
   connectKey,
   disconnectKey,
   fetchAppInfo,
@@ -252,6 +253,8 @@ export interface ConversationThread {
   area: Area;
   title: string;
   projectId?: string;
+  projectFolder?: string | null;
+  folderOverride?: string | null;
   createdAt: number;
   updatedAt: number;
   messages: MessageEntry[];
@@ -558,6 +561,30 @@ export function createPaneThread(): string {
   return fresh.id;
 }
 
+/** Resolve the current project folder without exposing it to unrelated chats. */
+export async function openProjectFolder(thread: ConversationThread): Promise<string | null> {
+  const id = thread.projectId;
+  const project = consoleState.projects.find((p) => p.id === id);
+  if (!project) return null;
+  const path = project.folder.trim() || ((await projectFilesList(project.id)).length ? await projectFilesDir(project.id) : "");
+  const folder = path ? await openFolder(path) : null;
+  if (thread.projectId === id) thread.projectFolder = folder;
+  return folder;
+}
+
+function refreshProjectFolder(thread: ConversationThread): void {
+  if (thread.projectId) void openProjectFolder(thread).catch(() => { /* The next send reports the error. */ });
+}
+
+export function currentFolder(thread: ConversationThread): string | null {
+  return thread.projectId ? (thread.folderOverride !== undefined ? thread.folderOverride : thread.projectFolder ?? null) : consoleState.workFolder;
+}
+
+export function setChatFolder(thread: ConversationThread, folder: string | null): void {
+  if (thread.projectId) thread.folderOverride = folder;
+  else consoleState.workFolder = folder;
+}
+
 export function startNewChat(projectId?: string | null): void {
   consoleState.view = "console";
   const area = consoleState.area;
@@ -568,6 +595,7 @@ export function startNewChat(projectId?: string | null): void {
   const fresh = createThread(area, targetProjectId);
   consoleState.threads.unshift(fresh);
   consoleState.activeThreadId[area] = fresh.id;
+  refreshProjectFolder(consoleState.threads[0]);
   consoleState.drafts[area] = "";
   consoleState.draftFiles[area] = [];
   consoleState.view = "console";
@@ -586,6 +614,7 @@ export function openThread(threadId: string): void {
   consoleState.view = "console";
   consoleState.area = target.area;
   consoleState.activeThreadId[target.area] = target.id;
+  refreshProjectFolder(target);
   consoleState.modelMenuOpen = false;
   consoleState.view = "console";
 }
@@ -642,7 +671,7 @@ export async function disconnectEngine(): Promise<void> {
   applyEngineStatus(await disconnectKey());
 }
 
-function systemPromptFor(area: Area, modelId: string): string {
+function systemPromptFor(area: Area, modelId: string, folder: string | null): string {
   let base: string;
   try {
     const record = loadAgentCatalog().find(
@@ -657,7 +686,6 @@ function systemPromptFor(area: Area, modelId: string): string {
   } catch {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
-  const folder = consoleState.workFolder;
   const python = area === "work" && consoleState.workPython;
   return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder, python)}`;
 }
@@ -726,7 +754,11 @@ export async function submitMessage(
 /** Put this conversation in a project (or take it out). */
 export function setThreadProject(threadId: string, projectId: string | undefined): void {
   const target = consoleState.threads.find((t) => t.id === threadId);
-  if (target) target.projectId = projectId;
+  if (target) {
+    target.projectId = projectId;
+    target.projectFolder = null;
+    target.folderOverride = undefined;
+  }
 }
 
 /** Tick or untick a note for this conversation. */
@@ -864,7 +896,7 @@ async function deliver(input: {
         writing.text = prefix + buffer;
       };
     };
-    const folder = consoleState.workFolder;
+    let folder = currentFolder(thread);
     const reads: string[] = [];
     const runs: string[] = [];
     const python = area === "work" && consoleState.workPython;
@@ -876,10 +908,11 @@ async function deliver(input: {
       return reply;
     };
     try {
+      if (thread.projectId && thread.folderOverride === undefined) folder = await openProjectFolder(thread);
       // A Work Zenith may consult its Snap decision model.
       const snap = area === "work" ? SNAP_FOR[modelId] : undefined;
       const projectNotes = notesForModel(thread.projectId, modelId, thread.noteIds);
-      const base = projectNotes ? `${systemPromptFor(area, modelId)}\n\n${projectNotes}` : systemPromptFor(area, modelId);
+      const base = projectNotes ? `${systemPromptFor(area, modelId, folder)}\n\n${projectNotes}` : systemPromptFor(area, modelId, folder);
       const system = snap ? `${base}\n\n${snapGuide(snap)}` : base;
       const check = area === "work" && consoleState.workCheck;
       let live = check
@@ -902,7 +935,7 @@ async function deliver(input: {
           { role: "user", content: TOOL_JSON_RETRY },
         ];
         const first = live;
-        const second = await ask(systemPromptFor(area, modelId), retryMessages);
+        const second = await ask(systemPromptFor(area, modelId, folder), retryMessages);
         live = {
           ...second,
           text: isRawToolCallJson(second.text) ? TOOL_JSON_FALLBACK : second.text,
