@@ -10,8 +10,10 @@ use harness_core::{router, runner, MockRequest};
 /// Old conversations imported by the user (a local JSON file); empty when there is none.
 #[tauri::command]
 fn read_history() -> String {
-    let home = home_dir().unwrap_or_default();
-    std::fs::read_to_string(home.join(".local/share/savant-harness/history.json")).unwrap_or_default()
+    let Some(path) = harness_core::paths::data_dir().map(|d| d.join("history.json")) else {
+        return String::new();
+    };
+    std::fs::read_to_string(path).unwrap_or_default()
 }
 
 #[derive(serde::Serialize)]
@@ -49,17 +51,9 @@ fn view_path(path: String) -> Result<ViewResult, String> {
         .find(|(ext, _)| lower.ends_with(ext))
         .map(|(_, mime)| *mime);
     if let Some(mime) = mime {
-        // A picture: shown in the panel as it is. Same rules as text files: no hidden or secret-looking names.
-        if name.starts_with('.') {
-            return Err("hidden files are not opened".into());
-        }
-        let resolved = harness_core::files::confine(&root, &name, true)?;
-        let size = std::fs::metadata(&resolved).map_err(|e| e.to_string())?.len();
-        if size > 8 * 1024 * 1024 {
-            return Err("The picture is larger than 8 MB.".into());
-        }
-        let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
-        return Ok(ViewResult { kind: "image".into(), path: root.join(&name).display().to_string(), text: format!("data:{mime};base64,{}", base64(&bytes)) });
+        // A picture: shown in the panel under the exact same canonical/hidden/system/secret rules as text.
+        let (resolved, bytes) = harness_core::files::read_shown_bytes(&root, &name, 8 * 1024 * 1024)?;
+        return Ok(ViewResult { kind: "image".into(), path: resolved.display().to_string(), text: format!("data:{mime};base64,{}", base64(&bytes)) });
     }
     let text = harness_core::files::read_shown(&root, &name, 1)?;
     Ok(ViewResult { kind: "file".into(), path: root.join(&name).display().to_string(), text })
@@ -127,6 +121,48 @@ fn clean_name(name: &str) -> String {
     if cleaned.is_empty() { "file".into() } else { cleaned }
 }
 
+/// The name an upload is saved under: `clean_name`, and also valid on Windows
+/// (no trailing dot or space, no device name such as `CON` or `NUL.txt`).
+fn upload_name(name: &str) -> String {
+    let cleaned = clean_name(name);
+    let safe = cleaned.trim_end_matches(['.', ' ']);
+    if safe.is_empty() {
+        "file".into()
+    } else if harness_core::files::is_windows_reserved_name(safe) {
+        format!("_{safe}")
+    } else {
+        safe.to_string()
+    }
+}
+
+/// Write `bytes` to a new file in `dir`, adding `-1`, `-2`, ... when the name is taken.
+/// The file is created atomically: nothing is overwritten and no link is followed.
+fn write_new_file(dir: &std::path::Path, safe: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    let (stem, ext) = match safe.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (safe.to_string(), String::new()),
+    };
+    for n in 0..10_000u32 {
+        let candidate = if n == 0 { safe.to_string() } else { format!("{stem}-{n}{ext}") };
+        let path = dir.join(&candidate);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(bytes) {
+                    // Only the partial file made here is removed.
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e.to_string());
+                }
+                return Ok(candidate);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("Could not pick an unused file name in the project folder.".into())
+}
+
 /// The folder of a project's files (made if it does not exist yet).
 #[tauri::command]
 fn project_files_dir(project_id: String) -> Result<String, String> {
@@ -144,19 +180,7 @@ fn project_file_add(project_id: String, name: String, data: String) -> Result<St
     if bytes.len() > 20 * 1024 * 1024 {
         return Err("A file may be up to 20 MB.".into());
     }
-    let safe = clean_name(&name);
-    let (stem, ext) = match safe.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (safe.clone(), String::new()),
-    };
-    let mut path = dir.join(&safe);
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{stem}-{n}{ext}"));
-        n += 1;
-    }
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.file_name().and_then(|f| f.to_str()).unwrap_or("file").to_string())
+    write_new_file(&dir, &upload_name(&name), &bytes)
 }
 
 #[tauri::command]
@@ -303,38 +327,78 @@ fn browser_nav(app: tauri::AppHandle, action: String) {
 
 /// The user's home folder on Linux, macOS and Windows.
 fn home_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
+    harness_core::paths::home_dir()
 }
 
-/// Write a text file into a folder the user chose (inside the home folder) under a safe,
-/// unused name and return its path.
-#[tauri::command]
-fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
-    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_').collect();
-    let safe = if safe.is_empty() || safe.starts_with('.') { "download.txt".to_string() } else { safe };
-    let home = home_dir().ok_or("No home folder")?;
+fn sanitize_download_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .collect();
+    let safe = safe.trim_end_matches(|c| c == '.' || c == ' ');
+    if safe.is_empty()
+        || safe.starts_with('.')
+        || harness_core::files::is_windows_reserved_name(safe)
+    {
+        "download.txt".to_string()
+    } else {
+        safe.to_string()
+    }
+}
+
+fn save_download_in(home: &std::path::Path, dir: &str, name: &str, content: &str) -> Result<String, String> {
+    use std::io::Write;
+    let safe = sanitize_download_name(name);
     let wanted = match dir.strip_prefix("~/") {
         Some(rest) => home.join(rest),
-        None if dir == "~" => home.clone(),
-        None => std::path::PathBuf::from(&dir),
+        None if dir == "~" => home.to_path_buf(),
+        None => std::path::PathBuf::from(dir),
     };
     let dir = std::fs::canonicalize(&wanted).map_err(|_| "That folder does not exist".to_string())?;
-    let home_real = std::fs::canonicalize(&home).map_err(|e| e.to_string())?;
+    let home_real = std::fs::canonicalize(home).map_err(|e| e.to_string())?;
     if !dir.is_dir() || !dir.starts_with(&home_real) {
         return Err("Choose an existing folder inside your home folder".into());
+    }
+    if harness_core::files::has_hidden_or_system_attr(&dir) {
+        return Err("Choose a normal visible folder inside your home folder".into());
     }
     let (stem, ext) = match safe.rsplit_once('.') {
         Some((s, e)) => (s.to_string(), format!(".{e}")),
         None => (safe.clone(), String::new()),
     };
-    let mut path = dir.join(&safe);
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{stem}-{n}{ext}"));
-        n += 1;
+    for n in 0..10_000u32 {
+        let candidate = if n == 0 {
+            safe.clone()
+        } else {
+            format!("{stem}-{n}{ext}")
+        };
+        let path = dir.join(&candidate);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(mut file) => {
+                file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(path.display().to_string());
+            }
+            // Also rejects dangling symlinks atomically without following them.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
     }
-    std::fs::write(&path, content).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    Err("Could not pick an unused file name in that folder.".into())
+}
+
+/// Write a text file into a folder the user chose (inside the home folder) under a safe,
+/// unused name and return its path. Never overwrites or follows symlinks.
+#[tauri::command]
+fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
+    let home = home_dir().ok_or("No home folder")?;
+    save_download_in(&home, &dir, &name, &content)
 }
 
 #[tauri::command]
@@ -370,6 +434,11 @@ fn send_mock(area: Area, model: String, effort: Effort, text: String) -> Result<
         model,
         effort,
     })
+}
+
+#[tauri::command]
+fn python_available() -> bool {
+    harness_core::verify::python_available()
 }
 
 #[tauri::command]
@@ -443,8 +512,8 @@ async fn send_chat_stream(
         None => None,
     };
     let system = with_field_notes(area, &model, system, &messages);
-    // Python runs for Work only, and only when the user switched it on.
-    let python = python.unwrap_or(false) && area == Area::Work;
+    // Python runs for Work only, on Linux only, and only when the user switched it on.
+    let python = python.unwrap_or(false) && area == Area::Work && harness_core::verify::python_available();
     tauri::async_runtime::spawn_blocking(move || {
         engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), python, &mut |code| ask_permission(&app, code), &mut |piece| {
             let _ = on_delta.send(piece.to_string());
@@ -493,8 +562,8 @@ fn with_field_notes(area: Area, model: &str, system: String, messages: &[engine:
 }
 
 fn open_root(input: &str) -> Result<std::path::PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or_else(|| "The home folder is unknown.".to_string())?;
-    harness_core::files::open_root(input, std::path::Path::new(&home))
+    let home = home_dir().ok_or_else(|| "The home folder is unknown.".to_string())?;
+    harness_core::files::open_root(input, &home)
 }
 
 /// Check a typed folder and give back its full path.
@@ -506,6 +575,9 @@ fn open_folder(path: String) -> Result<String, String> {
 /// Work only: answer a coding task through the run-and-check loop.
 #[tauri::command]
 async fn verify_task(model: String, effort: Effort, system: String, task: String) -> Result<engine::ChatReply, String> {
+    if !harness_core::verify::python_available() {
+        return Err("Python sandbox is available on Linux only (requires bubblewrap and seccomp).".into());
+    }
     if !catalog::profiles(Area::Work).iter().any(|profile| profile.id == model) {
         return Err(format!("Unknown Work agent: {model}"));
     }
@@ -545,6 +617,10 @@ async fn snap_decide(model: String, payload: String) -> Result<String, String> {
 }
 
 fn main() {
+    if std::env::args().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
+        println!("Savant-Harness {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_info,
@@ -563,6 +639,7 @@ fn main() {
             save_download,
             list_profiles,
             send_mock,
+            python_available,
             engine_status,
             connect_key,
             disconnect_key,
@@ -577,4 +654,76 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Failed to launch Savant-Harness");
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+
+    #[test]
+    fn project_uploads_get_safe_names_and_never_overwrite() {
+        assert_eq!(upload_name("CON.txt"), "_CON.txt");
+        assert_eq!(upload_name("nul"), "_nul");
+        assert_eq!(upload_name("report.md. "), "report.md");
+        assert_eq!(upload_name("../../a b.txt"), "a b.txt");
+        assert_eq!(upload_name("..."), "file");
+        // The delete command accepts only names that `clean_name` leaves unchanged.
+        for name in ["CON.txt", "report.md. ", "notes.md"] {
+            let saved = upload_name(name);
+            assert_eq!(saved, clean_name(&saved));
+        }
+
+        let base = std::env::temp_dir().join(format!("savant-up-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("project");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(write_new_file(&dir, "a.txt", b"first").unwrap(), "a.txt");
+        assert_eq!(write_new_file(&dir, "a.txt", b"second").unwrap(), "a-1.txt");
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"first");
+        assert_eq!(std::fs::read(dir.join("a-1.txt")).unwrap(), b"second");
+        #[cfg(unix)]
+        {
+            let outside = base.join("outside.txt");
+            std::os::unix::fs::symlink(&outside, dir.join("link.txt")).unwrap();
+            assert_eq!(write_new_file(&dir, "link.txt", b"safe").unwrap(), "link-1.txt");
+            assert!(!outside.exists(), "a dangling link was followed");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sanitizes_reserved_names_and_trailing_dots() {
+        assert_eq!(sanitize_download_name("CON.txt"), "download.txt");
+        assert_eq!(sanitize_download_name("nul"), "download.txt");
+        assert_eq!(sanitize_download_name("report.md."), "report.md");
+        assert_eq!(sanitize_download_name(".secret"), "download.txt");
+        assert_eq!(sanitize_download_name("notes-1.md"), "notes-1.md");
+    }
+
+    #[test]
+    fn save_download_is_atomic_and_never_follows_dangling_symlink() {
+        let base = std::env::temp_dir().join(format!("savant-dl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let downloads = home.join("Downloads");
+        let outside = base.join("outside.txt");
+        std::fs::create_dir_all(&downloads).unwrap();
+
+        let p1 = save_download_in(&home, "~/Downloads", "a.txt", "first").unwrap();
+        let p2 = save_download_in(&home, "~/Downloads", "a.txt", "second").unwrap();
+        assert_ne!(p1, p2);
+        assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(&p2).unwrap(), "second");
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, downloads.join("dangling.txt")).unwrap();
+            let p3 = save_download_in(&home, "~/Downloads", "dangling.txt", "safe").unwrap();
+            assert!(!outside.exists(), "dangling symlink target was created outside home");
+            assert!(p3.ends_with("dangling-1.txt"), "{p3}");
+        }
+
+        assert!(save_download_in(&home, &base.display().to_string(), "escape.txt", "x").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

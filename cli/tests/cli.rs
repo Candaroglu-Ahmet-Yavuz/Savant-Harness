@@ -9,13 +9,34 @@ fn run(args: &[&str]) -> Output {
         .expect("run subq")
 }
 
+fn test_config_dir(home: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(target_os = "macos")]
+    return home.join("Library/Application Support/savant-harness");
+    #[cfg(target_os = "windows")]
+    return home.join("AppData/Roaming/savant-harness");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return home.join(".config/savant-harness");
+}
+
+fn test_data_dir(home: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(target_os = "macos")]
+    return home.join("Library/Application Support/savant-harness");
+    #[cfg(target_os = "windows")]
+    return home.join("AppData/Local/savant-harness");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    return home.join(".local/share/savant-harness");
+}
+
 fn run_home(args: &[&str], home: &std::path::Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_subq"))
-        .args(args)
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_subq"));
+    cmd.args(args)
         .env("HOME", home)
-        .env("SUBQ_FORCE_MOCK", "1")
-        .output()
-        .expect("run subq with HOME")
+        .env("USERPROFILE", home)
+        .env("SUBQ_FORCE_MOCK", "1");
+    #[cfg(windows)]
+    cmd.env("APPDATA", home.join("AppData/Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData/Local"));
+    cmd.output().expect("run subq with HOME")
 }
 
 fn stdout(out: &Output) -> String {
@@ -99,8 +120,8 @@ fn chat_one_shot_uses_mock_chain() {
     let text = stdout(&out);
     assert!(text.contains("Engine not connected (mock). Selection: SUB-Q6.2-Grand · Effort: High"), "{text}");
     // Usage was logged into the CLI's own file under the temp HOME.
-    let log = home.join(".local/share/savant-harness/cli-usage.jsonl");
-    assert!(log.exists(), "usage log written");
+    let log = test_data_dir(&home).join("cli-usage.jsonl");
+    assert!(log.exists(), "usage log written at {}", log.display());
 }
 
 #[test]
@@ -270,7 +291,7 @@ fn interactive_repl_info_effort_and_usage() {
 #[test]
 fn effort_names_and_pricing_toml_and_usage_json() {
     let home = std::env::temp_dir().join(format!("subq-price-{}", std::process::id()));
-    let cfg_dir = home.join(".config/savant-harness");
+    let cfg_dir = test_config_dir(&home);
     std::fs::create_dir_all(&cfg_dir).unwrap();
     std::fs::write(
         cfg_dir.join("pricing.toml"),
@@ -302,6 +323,7 @@ fn effort_names_and_pricing_toml_and_usage_json() {
     assert!(v["totalCostUsd"].as_f64().unwrap() > 0.0);
 }
 
+#[cfg(unix)]
 fn write_executable(path: &std::path::Path, content: &str) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, content).unwrap();
@@ -310,6 +332,7 @@ fn write_executable(path: &std::path::Path, content: &str) {
     std::fs::set_permissions(path, perms).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn connect_status_live_chat_and_disconnect_with_fake_curl_and_keyring() {
     let dir = std::env::temp_dir().join(format!("subq-connect-test-{}", std::process::id()));
@@ -509,6 +532,7 @@ esac
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn env_api_key_works_without_writing_to_keyring() {
     let dir = std::env::temp_dir().join(format!("subq-env-test-{}", std::process::id()));
@@ -555,6 +579,7 @@ printf '{"data":[{"id":"subq-savant-1.4"}]}\n200\n'
 }
 
 
+#[cfg(unix)]
 #[test]
 fn crew_peek_ask_confirm_models_live_and_howto_terminals_with_fake_hc() {
     let dir = std::env::temp_dir().join(format!("subq-crew-test-{}", std::process::id()));
@@ -680,8 +705,16 @@ fn python_switch_is_session_local_and_off_by_default() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let text = stdout(&out);
-    let off = text.find("[Python off]").unwrap();
-    let on = text.find("[Python on]").unwrap();
-    assert!(off < on && text[on..].contains("[Python off]"), "{text}");
     assert!(text.contains("Usage: /python on|off"), "{text}");
+    #[cfg(target_os = "linux")]
+    {
+        let off = text.find("[Python off]").unwrap();
+        let on = text.find("[Python on]").unwrap();
+        assert!(off < on && text[on..].contains("[Python off]"), "{text}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        assert!(text.contains("Linux only"), "{text}");
+        assert!(!text.contains("[Python on]"), "{text}");
+    }
 }

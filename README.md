@@ -15,14 +15,14 @@
 - **Needle test:** ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10).
 - **Contextmaxxing in practice:** 7.3B tokens read in 30 days, and document sets compacted with Savant, for example about 20.5M tokens down to a 1.67M-token core that fits one window ([how](#what-we-read-through-it)).
 - **Measured, not claimed:** our agents against Gemini 4 Carbon and against the engine alone, with the questions' sources and every recorded answer ([results](#what-we-develop-and-what-we-measured), [benchmarks](benchmarks/)).
-- **Try it:** Linux, Rust and a SubQ API key; the CLI builds with one command ([Quick start](#quick-start)).
+- **Try it:** Linux, macOS or Windows, Rust and a SubQ API key; the CLI builds with one command ([Quick start](#quick-start)).
 
 ## Why this entry fits the judging criteria
 
 | Criterion | Evidence in this repository |
 |---|---|
 | **Use of long context** | The harness is built around the 4M-token window. The engine alone found ten hidden facts at every one of five sizes up to 3,175,496 tokens (10/10; [`benchmarks/long_context.py`](benchmarks/long_context.py)). The app and `subq` show the live context limit (4,194,304) and the real token count of every reply. Agents read a whole opened folder in one session. We read and compacted our own large projects with SubQ Savant 1.4 through **OpenCode**, and the app and CLI call the SubQ API directly. In one request the engine took this whole repository (206 files, 821,708 tokens) and answered three cross-file questions correctly ([`benchmarks/whole_repo_demo.py`](benchmarks/whole_repo_demo.py)). Our SubQ account read **7.3B tokens in 30 days** ([usage](#73b-tokens-in-30-days)). |
-| **Technical execution** | A Tauri 2 and Svelte 5 desktop app (about 13 MB) and a Rust CLI (about 1.8 MB). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 31, CLI 64, app 8). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
+| **Technical execution** | A Tauri 2 and Svelte 5 desktop app (about 13 MB) and a Rust CLI (about 1.8 MB). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 37, CLI 64, app 11). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
 | **Usefulness** | Twelve Work agents with different jobs (a skeptic, a decision maker, a researcher, a structure mapper) plus twelve Chat profiles. A Folder button lets an agent read your project, Desktop or Documents (read only). Four-pane broadcast chat to compare agents on one question. Per-reply token, latency and cost line. |
 | **Originality** | One engine, many minds: each agent is an identity, method files and thinking cards that the harness attaches only when a message needs them, and each change is checked against a published results table ([measured results](#what-we-develop-and-what-we-measured)). |
 
@@ -313,7 +313,7 @@ The three Zenith agents can consult SubQ's Snap decision models on judgment ques
 
 ## Desktop app
 
-The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 13 MB and currently targets Linux/WebKitGTK.
+The desktop app is built with Tauri v2, Rust and Svelte 5. In CI (`build.yml`), release binaries compile and pass tests on Linux (x64, WebKitGTK), macOS Apple Silicon (`arm64` native), macOS Intel (`x64`, cross-compiled and tested via Rosetta 2), and Windows (`x64`). Real GUI launch, embedded browser, and `open_url` have not yet been manually tested on physical macOS or Windows desktops.
 
 <table>
 <tr>
@@ -332,11 +332,11 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 - Chat and Work areas, with replies that appear as they are written.
 - Chat split into two, three or four panes, and **Broadcast** to send one message to all of them. Right-click a pane to split east, west, north or south, zoom it or close it.
-- **Folder** button in Chat and Work: pick Desktop, Documents or Downloads in one click, or type a folder under your home folder, and the agent can list and read it (read only, hidden files stay closed, and what it reads is sent to SubQ).
+- **Folder** button in Chat and Work: pick Desktop, Documents or Downloads in one click, or type a folder under your home folder, and the agent can list and read it (read only; dotfiles and Windows `HIDDEN`/`SYSTEM` files and folders are blocked, and what it reads is sent to SubQ). Files can also be uploaded to a project (see [Desktop workspace additions](#desktop-workspace-additions)).
 - A message box that grows as you type, with pictures placed inside the text where you drop them.
 - Model picker grouped by family in Chat and by generation in Work, with **Low / High / Max** effort.
 - Snap decision questions for the Zenith agents in Work.
-- Real connection to SubQ Savant 1.4; the app keeps your API key in the system keyring.
+- Real connection to SubQ Savant 1.4; the app and `subq` store API keys only in the OS keyring (Linux `secret-tool`, macOS Keychain, Windows Credential Manager) and never pass them in `argv` or log raw helper stderr. Request JSON bodies (user messages, not the API key) use a temp file (`0600` on Unix; per-user `%TEMP%` on Windows without a custom DACL). Note: `harness-core::subq` keeps a legacy read-only `api-key` file fallback for compatibility; neither the app nor `subq` writes keys to that file.
 - Per-reply metrics: input, cached, output and reasoning tokens; latency; cost at $0.10 input, $0.01 cached and $0.50 output per 1M tokens.
 - Context panel with Tokenizer and the Timenizer stopwatch.
 - Dashboard, Calendar, Projects, and a Subagents page with 12 agents and 4 persona bots.
@@ -349,7 +349,7 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 - The right panel has **Open file** for read-only local files, including image previews. Double-click a file or folder to insert its path into the message box. **Web** opens embedded pages with their own tabs.
 - **Notebook** has banners, a formatting toolbar and inline images. Link notes to a project or choose notes for an AI conversation. The model receives the selected note text in that conversation at send time (up to 12,000 characters for project notes); identity files are not modified.
 - **Project** and **Notes** buttons in the composer choose project and note context.
-- **Projects** can upload multiple files into `~/Savant-Harness-Projects/<projectId>/`, list their sizes and delete the uploaded copies with confirmation. A project chat opens its configured folder or, if none is configured and files are uploaded, the project's upload folder. The existing read-only tools apply. File content read by the model is sent to SubQ.
+- **Projects** can upload multiple files into `~/Savant-Harness-Projects/<projectId>/`, list their sizes and delete the uploaded copies with confirmation. An upload never overwrites an existing file; a taken name gets `-1`, `-2` and so on. A project chat opens its configured folder or, if none is configured and files are uploaded, the project's upload folder. The existing read-only tools apply. File content read by the model is sent to SubQ.
 - **Automations** schedules prompts for a chosen model while the app is open.
 - Message actions include **Copy**, **Download**, **Regenerate** and **Edit**.
 - A permission card asks for **Allow** or **Deny** before model-requested code execution.
@@ -360,7 +360,7 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 ## CLI
 
-The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal UI.
+The `subq` command is a Rust binary with a full-screen termios terminal UI on Unix (Linux and macOS) and a line-mode REPL on Windows.
 
 <p align="center"><img src="docs/screenshots/17-cli-twelve-models.jpg" alt="The subq terminal UI listing the twelve Work agents of subq-savant-1.4 with their context size, role and way of thinking, SUB-Q6.4-Savant active at Max effort" width="100%"></p>
 <p align="center"><sub>The `subq` terminal UI after `/models`: the twelve Work agents with their context size (4M, 3M, 2M, 1M), role and way of thinking, the active one marked, and the model, effort, request, token and cost line at the bottom.</sub></p>
@@ -383,53 +383,112 @@ The program runs in a bubblewrap sandbox: no network, no home or project folder,
 
 ## Quick start
 
-Prerequisites: Rust, Node + pnpm, WebKitGTK 4.1, and a SubQ API key.
+**No release has been published yet.** Until the first one is out, build from source on every system.
 
-Install the desktop app from the main branch:
+| System | Works today | After the first release |
+|---|---|---|
+| [Linux (x64)](#linux) | `install.sh` builds the app and the CLI from source | also `.deb` and `.AppImage` |
+| [macOS (Apple Silicon and Intel)](#macos) | build from source | `install.sh` downloads the `.dmg` app and the CLI |
+| [Windows (x64)](#windows) | build from source | `install.ps1` downloads the setup program and the CLI |
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash
-```
+Installation has been tried by hand on Linux only. For macOS and Windows, CI builds the app and the CLI and runs the tests; nobody has yet installed or opened the app on a physical Mac or Windows PC.
 
-For the CLI only:
+### CLI only (all systems)
 
-```sh
-cargo install --git https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness subq
-```
-
-Installation has only been tested on Linux. macOS and Windows support is being developed on a separate branch. These installer commands have not been rerun as part of this update.
-
-Offline test counts in this update: harness-core 31, CLI 43 unit and 21 integration, desktop app 8 passed (2 live tests ignored).
-
-Desktop app:
+With Git and [Rust](https://rustup.rs) installed (on Windows also the Visual Studio C++ Build Tools):
 
 ```sh
-cd konsol-app
-pnpm install
-pnpm build
-cd src-tauri
-cargo build --release
-bash ../packaging/install-user.sh
+cargo install --locked --git https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness subq
 ```
 
-This installs `savant-harness` to `~/.local/bin/savant-harness`.
+### Linux
 
-CLI:
+You need Git, curl, [Rust](https://rustup.rs), Node.js 22 with pnpm (or npm), WebKitGTK 4.1, and `secret-tool` to store the API key. The Python sandbox also needs bubblewrap and libseccomp.
+
+| Distribution | Packages |
+|---|---|
+| Arch | `webkit2gtk-4.1 libsecret bubblewrap libseccomp` |
+| Debian, Ubuntu | `libwebkit2gtk-4.1-dev librsvg2-dev libsecret-tools bubblewrap libseccomp-dev` |
+
+Download the installer, read it, then run it. It needs no sudo and builds with locked dependencies:
 
 ```sh
-cd cli
-cargo build --release
+curl -fsSL -o install.sh https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh
+less install.sh
+bash install.sh --dry-run
+bash install.sh              # app and CLI; add --cli-only for the CLI alone
 ```
 
-The binary is `target/release/subq`. Build the CLI from a full checkout: it reads the model catalog from `../konsol-app` at build time. To install it: `install -m 755 target/release/subq ~/.local/bin/subq`.
+`--ref <tag-or-sha>` builds one fixed version. The app is installed as `~/.local/bin/savant-harness` with a menu entry, the CLI as `~/.local/bin/subq`.
 
-Connect:
+From your own checkout:
+
+```sh
+git clone https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness
+cd Savant-Harness/konsol-app
+pnpm install --frozen-lockfile
+pnpm tauri build --no-bundle
+bash packaging/install-user.sh
+cd ../cli
+cargo install --path . --root ~/.local --locked
+```
+
+### macOS
+
+You need the Xcode Command Line Tools (`xcode-select --install`), [Rust](https://rustup.rs) and Node.js 22 with pnpm. The same steps work for Apple Silicon and Intel:
+
+```sh
+git clone https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness
+cd Savant-Harness/konsol-app
+pnpm install --frozen-lockfile
+pnpm tauri build --no-bundle
+./src-tauri/target/release/savant-harness
+```
+
+The API key is stored in the macOS Keychain.
+
+After the first release, `install.sh` (downloaded and read as in the Linux section) will install `Savant-Harness.app` to `~/Applications` and `subq` to `~/.local/bin`, without Rust or sudo. The app is not signed or notarized: on first launch, right-click it and choose **Open**, or allow it under **System Settings → Privacy & Security → Open Anyway**.
+
+### Windows
+
+You need Git, [Rust](https://rustup.rs) with the Visual Studio C++ Build Tools, Node.js 22 with pnpm, and the WebView2 runtime (part of Windows 11). In PowerShell:
+
+```powershell
+git clone https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness
+cd Savant-Harness\konsol-app
+pnpm install --frozen-lockfile
+pnpm tauri build --no-bundle
+powershell -ExecutionPolicy Bypass -File packaging\install-user.ps1
+```
+
+This installs the app to `%LOCALAPPDATA%\Programs\Savant-Harness` with a Start menu entry, without administrator rights. The API key is stored in Windows Credential Manager.
+
+After the first release, the installer will download the ready-made setup program and the CLI:
+
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.ps1" -OutFile install.ps1 -UseBasicParsing
+Get-Content install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The setup program is not signed: if SmartScreen appears, choose **More info → Run anyway**.
+
+### Connect
 
 ```sh
 subq connect
-# or use a session-only key:
-export SUBQ_API_KEY=...
 ```
+
+Or set `SUBQ_API_KEY` for one session: `export SUBQ_API_KEY=...` on Linux and macOS, `$env:SUBQ_API_KEY = "..."` in PowerShell.
+
+### Notes for every system
+
+- **Releases:** the draft release workflow (`.github/workflows/release.yml`) is prepared to build `.deb`, `.AppImage`, `.dmg`, NSIS `.exe` and `.msi` packages, the `subq` binary for every target, `BUILD-INFO.txt` and `SHA256SUMS.txt`. It has not been run yet.
+- **Integrity and signing:** the release installers check every download against `SHA256SUMS.txt` before they install it. This detects a damaged download; it is not a publisher signature.
+- **Python sandbox:** `run_python`, **Check**, `/verify` and `/python` are **Linux only** (they need bubblewrap and libseccomp) and are disabled on macOS and Windows, with no unsafe fallback. `subq /do` is a separate approval-gated shell tool, **not** an isolated sandbox.
+- **Building the CLI:** use a full checkout; it reads the model catalog from `../konsol-app` at build time.
+- **Offline tests** (Linux): harness-core 37, CLI 43 unit and 21 integration, desktop app 11 passed (2 live tests ignored).
 
 ## Repository map
 

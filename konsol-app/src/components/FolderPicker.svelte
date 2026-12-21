@@ -6,7 +6,7 @@
   let typed = $state("");
   let error = $state("");
   const folder = $derived(currentFolder(activeThread()));
-  const name = $derived(folder?.split("/").filter(Boolean).at(-1) ?? "Folder");
+  const name = $derived(folder?.split(/[/\\]/).filter(Boolean).at(-1) ?? "Folder");
 
   async function use(event: Event) {
     event.preventDefault();
