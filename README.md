@@ -214,6 +214,47 @@ Chat profiles are character profiles, not separate base models. Stark is strateg
 <p align="center"><img src="docs/screenshots/03-model-picker.jpg" alt="Model picker grouped by generation 6.4, 6.3, 6.2 and 6.1" width="100%"></p>
 <p align="center"><sub>The model picker: four generations, 4M to 1M context.</sub></p>
 
+### Twelve Work agents, three per generation
+
+The Work area has twelve agents: four generations with three agents each. Each generation has its own way of thinking, and each agent has one job.
+
+| Generation | Way of thinking | Agents |
+|---|---|---|
+| 6.4 | Reflectical, chaotic systems | Robust, Zenith, Savant |
+| 6.3 | Synthetical, complex systems | Vertex, Zenith, Savant |
+| 6.2 | Dialectical, complicated systems | Zenith, Robust, Vertex |
+| 6.1 | Analytical, clear systems | Savant, Robust, Vertex |
+
+| Agent | Job |
+|---|---|
+| Robust | Resilient skeptic: stress-tests every optimistic assumption. |
+| Zenith | Decisive commander: ranks options and commits to a path. It has a Snap decision model (Snap-1.3 in 6.4, Snap-1.2 in 6.3, Snap-1.1 in 6.2). |
+| Savant | Evidence-obsessed researcher: audits resources and risk. |
+| Vertex | Structural architect: maps dependencies and trade-offs. |
+
+<p align="center"><img src="docs/screenshots/13-twelve-agents.jpg" alt="The model picker listing all twelve Work agents grouped by generation, with each agent's job and way of thinking" width="80%"></p>
+<p align="center"><sub>All twelve agents in the picker, grouped by generation (6.4, 6.3, 6.2, 6.1), with the job and way of thinking next to each name.</sub></p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/find-robust.jpg" alt="Search for robust: SUB-Q6.4-Robust, SUB-Q6.2-Robust and SUB-Q6.1-Robust"></td>
+<td width="50%"><img src="docs/screenshots/find-zenith.jpg" alt="Search for zenith: SUB-Q6.4-Zenith, SUB-Q6.3-Zenith and SUB-Q6.2-Zenith, each with its Snap model"></td>
+</tr>
+<tr>
+<td align="center"><sub>Robust in 6.4, 6.2 and 6.1.</sub></td>
+<td align="center"><sub>Zenith in 6.4, 6.3 and 6.2, with Snap-1.3, 1.2 and 1.1.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/find-savant.jpg" alt="Search for savant: SUB-Q6.4-Savant, SUB-Q6.3-Savant and SUB-Q6.1-Savant"></td>
+<td width="50%"><img src="docs/screenshots/find-vertex.jpg" alt="Search for vertex: SUB-Q6.3-Vertex, SUB-Q6.2-Vertex and SUB-Q6.1-Vertex"></td>
+</tr>
+<tr>
+<td align="center"><sub>Savant in 6.4, 6.3 and 6.1.</sub></td>
+<td align="center"><sub>Vertex in 6.3, 6.2 and 6.1.</sub></td>
+</tr>
+</table>
+<p align="center"><sub>Typing an agent's name in the picker shows it across the generations that have it.</sub></p>
+
 ## Working with the agents
 
 One agent answers one message. The app and `subq` do not call a second agent on their own: you switch agents in the same conversation and the next one reads what came before.
