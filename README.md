@@ -2,7 +2,7 @@
 
 **Contextmaxxing on SubQ Savant 1.4:** a desktop app (Tauri) and a Rust CLI (`subq`) that wrap one 4M-token engine with specialist profiles, a coach, routed method notes and a sandboxed code-check loop. `#BuiltWithSavant`
 
-<p align="center"><img src="docs/screenshots/01-night-chat.jpg" alt="Savant-Harness desktop app in the Night theme: chat, sidebar, model picker and the Context panel" width="100%"></p>
+<p align="center"><img src="docs/screenshots/14-work-screen.jpg" alt="Savant-Harness desktop app, Work area: one prompt box with the model picker, effort, Folder, Python and Check" width="100%"></p>
 
 ## What we develop, and what we measured
 
@@ -211,8 +211,6 @@ Chat profiles are character profiles, not separate base models. Stark is strateg
 | 6.2 | `SUB-Q6.2-Stark` | `SUB-Q6.2-Grand` | `SUB-Q6.2-Flash` |
 | 6.1 | `SUB-Q6.1-Stark` | `SUB-Q6.1-Grand` | `SUB-Q6.1-Flash` |
 
-<p align="center"><img src="docs/screenshots/03-model-picker.jpg" alt="Model picker grouped by generation 6.4, 6.3, 6.2 and 6.1" width="100%"></p>
-<p align="center"><sub>The model picker: four generations, 4M to 1M context.</sub></p>
 
 ### Twelve Work agents, three per generation
 
@@ -286,18 +284,10 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/02-light-theme.jpg" alt="Light theme"></td>
-<td width="50%"><img src="docs/screenshots/05-live-answer-metrics.jpg" alt="Live answer with per-reply token, latency and cost line"></td>
+<td colspan="2"><img src="docs/screenshots/15-work-context-panel.jpg" alt="Work area with the Context panel: session, model, effort, context limit, methods of the active agent, Tokenizer and the Timenizer stopwatch"></td>
 </tr>
 <tr>
-<td align="center"><sub>Light and Night themes.</sub></td>
-<td align="center"><sub>A live reply with its real token, latency and cost line.</sub></td>
-</tr>
-<tr>
-<td colspan="2"><img src="docs/screenshots/07-dashboard.jpg" alt="Dashboard: daily tokens, model share, effort and hour-by-day heat map"></td>
-</tr>
-<tr>
-<td colspan="2" align="center"><sub>Dashboard: tokens by day, model share, effort split and an hour-by-day map.</sub></td>
+<td colspan="2" align="center"><sub>The Context panel beside a Work session: session, model, effort and a 4,194,304-token context limit, the method notes of the active agent, a live Tokenizer and the Timenizer stopwatch.</sub></td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/screenshots/11-broadcast-four-panes.jpg" alt="Four chat panes with the same message sent to SUB-Q6.4-Stark, SUB-Q6.3-Stark, SUB-Q6.2-Stark and SUB-Q6.1-Stark at once; each answers from its own generation"></td>
