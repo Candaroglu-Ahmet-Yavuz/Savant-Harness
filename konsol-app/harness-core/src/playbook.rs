@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 const BUILT_IN: &[(&str, &str)] = &[
     ("aime", include_str!("../../shared/methods/aime.md")),
     ("arc", include_str!("../../shared/methods/arc.md")),
+    ("bbeh", include_str!("../../shared/methods/bbeh.md")),
     ("code", include_str!("../../shared/methods/code.md")),
     ("decision", include_str!("../../shared/methods/decision.md")),
     ("economics", include_str!("../../shared/methods/economics.md")),
@@ -180,9 +181,9 @@ fn tokens(text: &str) -> HashSet<&str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '+').filter(|t| !t.is_empty()).collect()
 }
 
-/// One word must be a whole word; a phrase may appear anywhere.
+/// One word must be a whole word; a phrase (a key with a space, quote, tag bracket or colon) may appear anywhere.
 fn found(key: &str, text: &str, tokens: &HashSet<&str>) -> bool {
-    if key.contains(' ') || key.contains('\'') { text.contains(key) } else { tokens.contains(key) }
+    if key.contains([' ', '\'', '<', ':']) { text.contains(key) } else { tokens.contains(key) }
 }
 
 fn matches(list: &str, text: &str, tokens: &HashSet<&str>) -> usize {
@@ -315,6 +316,13 @@ mod thinking_cards {
     fn one_matched_word_keeps_the_card_of_the_form() {
         let cards = thinking("Which did the reformers hold? A) one B) two C) three").unwrap();
         assert!(cards.contains("Dialectical:") && cards.contains("Analysis:"), "{cards}");
+    }
+
+    #[test]
+    fn a_long_document_question_loads_the_long_document_method() {
+        let message = "<document>\nThe policy of the board: the decision must be made by vote.\n</document>\n\nQuestion: Which option follows from Table 1?\nA one\nB two";
+        let notes = notes_from(None, METHOD_AGENT, message).unwrap_or_default();
+        assert!(notes.contains("## Method for this message") && notes.contains("Long documents"), "{notes}");
     }
 
     #[test]

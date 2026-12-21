@@ -185,6 +185,22 @@ fn chat_tool_loop(
         }
     }
     if answer.is_empty() {
+        // The engine can spend the whole token budget on reasoning and stop before it writes anything.
+        // One more request without tools, at a lower effort, asks it to answer from what it has.
+        messages.push(json!({"role": "user", "content": "Your reasoning used the whole budget before you wrote an answer. Give your best final answer now, in the format the question asks for, without further analysis."}));
+        let body = json!({"model": ENGINE_MODEL, "messages": messages, "reasoning_effort": "high", "max_tokens": DEFAULT_MAX_TOKENS});
+        let v = ask(&body)?;
+        requests += 1;
+        let u = &v["usage"];
+        let n = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        usage.prompt_tokens += n(&u["prompt_tokens"]);
+        usage.completion_tokens += n(&u["completion_tokens"]);
+        usage.cached_tokens += n(&u["prompt_tokens_details"]["cached_tokens"]);
+        usage.reasoning_tokens += n(&u["completion_tokens_details"]["reasoning_tokens"]);
+        usage.total_tokens += n(&u["total_tokens"]);
+        answer = v["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string();
+    }
+    if answer.is_empty() {
         return Err("The engine used tools but gave no answer. Ask again.".to_string());
     }
     Ok((ChatCompletionResult { content: answer, usage }, reads, requests))
@@ -727,7 +743,11 @@ fn read_events(reader: impl std::io::BufRead, on_delta: &mut dyn FnMut(&str)) ->
     out
 }
 
+const NO_TEXT: &str = "SubQ API response had no text.";
+
 /// A chat completion whose answer arrives piece by piece through `on_delta`.
+/// The engine can spend the whole token budget on reasoning and write nothing;
+/// then one more request at a low effort asks it to answer from what it has.
 pub fn chat_completion_stream(
     api_key: &str,
     system_prompt: &str,
@@ -739,6 +759,21 @@ pub fn chat_completion_stream(
     let mut messages = vec![serde_json::json!({"role": "system", "content": system_prompt})];
     messages.extend(history.iter().map(|m| serde_json::json!({"role": m.role, "content": m.content})));
     messages.push(serde_json::json!({"role": "user", "content": user_text}));
+    match stream_request(api_key, &messages, reasoning_effort, on_delta) {
+        Err(e) if e == NO_TEXT => {
+            messages.push(serde_json::json!({"role": "user", "content": "Your reasoning used the whole budget before you wrote an answer. Give your best final answer now, in the format the question asks for, without further analysis."}));
+            stream_request(api_key, &messages, "low", on_delta)
+        }
+        other => other,
+    }
+}
+
+fn stream_request(
+    api_key: &str,
+    messages: &[serde_json::Value],
+    reasoning_effort: &str,
+    on_delta: &mut dyn FnMut(&str),
+) -> Result<ChatCompletionResult, String> {
     let body = serde_json::json!({
         "model": ENGINE_MODEL,
         "messages": messages,
@@ -751,7 +786,7 @@ pub fn chat_completion_stream(
     let tmp = TempFileGuard::write_json_0600(&bytes)?;
 
     let mut child = Command::new(curl_bin())
-        .args(["-sS", "-N", "--max-time", "600", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+        .args(["-sS", "-N", "--max-time", "1800", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
         .arg(format!("@{}", tmp.path.display()))
         .arg(format!("{}/v1/chat/completions", api_base()))
         .stdin(Stdio::piped())
@@ -774,7 +809,7 @@ pub fn chat_completion_stream(
         return Err("Network error: the reply was cut off.".to_string());
     }
     if reply.content.is_empty() {
-        return Err("SubQ API response had no text.".to_string());
+        return Err(NO_TEXT.to_string());
     }
     let count = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
     let u = &reply.usage;

@@ -13,10 +13,11 @@ Writing or fixing a program against a specification, above all a long one with m
 ## Procedure
 1. Restate the signature, the examples and the limits.
 2. Number every rule of the statement, one per line: ordering, defaults, tie-breaks, error cases, exact output type and format. Read the statement again and add every rule you missed.
-3. Fix the order of operations first. In these tasks the order is itself a rule (resolve before or after merging, normalise before comparing, apply in input order or sorted order).
-4. Write one small step per rule, with the simplest approach that meets the limits. Do not invent behaviour the statement does not give.
-5. Trace every numbered rule on its smallest example by hand, then the boundaries: empty, one item, ties, repeated items, negatives, very large, last line without a newline.
-6. Run it when a sandbox is available.
+3. Error rules are rules too. For every sentence that says an input is invalid or that something raises or returns a failure value, list every different way that can happen (empty value, wrong format, a form the statement names such as a doubled separator, an absolute path or a parent reference, a count that does not match, items out of order or overlapping, an unknown line prefix, a marker in the wrong place) and write one check for each. A single check that catches only the commonest form fails the hidden tests.
+4. Fix the order of operations first. In these tasks the order is itself a rule (resolve before or after merging, normalise before comparing, apply in input order or sorted order).
+5. Write one small step per rule, with the simplest approach that meets the limits. Do not invent behaviour the statement does not give.
+6. Trace every numbered rule on its smallest example by hand, then the boundaries: empty, one item, ties, repeated items, negatives, very large, last line without a newline.
+7. Test the failure paths on purpose: give each invalid form to the function and confirm it raises, then run it when a sandbox is available.
 
 ## How the common families fail
 - Layered or inherited configuration with substitution: build the raw structure first, then resolve. Resolve each value once with a visited set so a cycle raises instead of looping. Decide what an escape or an unknown name does before coding it. Keep the order of sections and keys unless the statement sorts them.
