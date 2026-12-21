@@ -85,6 +85,14 @@ The 24 profiles in this repository are harness profiles running on one real engi
 
 Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a picture, not a claim about consciousness). What the engine sees decides what it answers. Savant-Harness sends whole bodies of evidence (ten hidden facts were all found at sizes up to about 3 million tokens) and adds, only when needed, the identity and method that tell the engine how to work on them. An example where this turned a wrong legal answer into a right one, with what it does not show, is in [docs/CONTEXTMAXXING.md](docs/CONTEXTMAXXING.md).
 
+### What we read through it
+
+We used Savant-Harness on several of our own large projects: document sets, design documents and code trees. They are private, so we do not name them. Over 30 days our SubQ account read **7.3B tokens in 11.9K requests** ([usage](#73b-tokens-in-30-days)).
+
+Some of these projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ.
+
+What the engine alone did on our measured tests: ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10), 100% on Decisions and on BIG-Bench, 93.3% on AIME 2026, 90% on GPQA, 88.9% on LongBench v2 (nine questions) and 80% on LiveCodeBench. Its weak spot is ARC-AGI-2 (0 of 10). We did not run a separate accuracy test on each private project, so for them we report the volume and the compaction, not an accuracy figure. All scores are in the [results tables](#what-we-develop-and-what-we-measured).
+
 ## Why long context
 
 SubQ Savant 1.4 has a **4M-token context window** and a **128K maximum output**. Savant-Harness is built to use that window for whole-work evidence: contracts, incident logs, code trees, design documents, and prior decisions can stay in context together instead of being reduced to a few retrieved fragments.
