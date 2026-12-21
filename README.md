@@ -8,6 +8,15 @@
 <p align="center"><img src="docs/screenshots/16-work-screen-context.jpg" alt="Savant-Harness desktop app, Work area with the sidebar and the Context panel open" width="100%"></p>
 <p align="center"><sub>The Work screen with the sidebar collapsed (top) and open beside the Context panel (bottom), which shows the session, the model, the effort, the 4,194,304-token context limit, the Tokenizer and the Timenizer stopwatch.</sub></p>
 
+## At a glance
+
+- **One engine, twelve minds:** SubQ Savant 1.4 with a 4M-token window, and twelve specialist Work agents (plus twelve Chat profiles) that give it different jobs.
+- **Whole repository in one request:** 206 files, 821,708 tokens, three cross-file questions answered 3/3 in 41.7 seconds ([demo](benchmarks/whole_repo_demo.py)).
+- **Needle test:** ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10).
+- **Contextmaxxing in practice:** 7.3B tokens read in 30 days, and document sets compacted with Savant, for example about 20.5M tokens down to a 1.67M-token core that fits one window ([how](#what-we-read-through-it)).
+- **Measured, not claimed:** our agents against Gemini 4 Carbon and against the engine alone, with the questions' sources and every recorded answer ([results](#what-we-develop-and-what-we-measured), [benchmarks](benchmarks/)).
+- **Try it:** Linux, Rust and a SubQ API key; the CLI builds with one command ([Quick start](#quick-start)).
+
 ## Why this entry fits the judging criteria
 
 | Criterion | Evidence in this repository |
@@ -89,7 +98,9 @@ Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a pictu
 
 We used Savant-Harness on several of our own large projects: document sets, design documents and code trees. They are private, so we do not name them. We read and compacted these projects with **SubQ Savant 1.4 through OpenCode** (Savant 1.4 by OpenCode); the Savant-Harness app and `subq` call the SubQ API directly. Over 30 days our SubQ account read **7.3B tokens in 11.9K requests** ([usage](#73b-tokens-in-30-days)).
 
-Some of these projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ.
+#### Compacting documents, not conversations
+
+In AI tools, "compact" usually means summarising a chat to free context. We did something different on purpose: we used SubQ Savant 1.4, through OpenCode, to compact the **documents themselves**: sets of Markdown, Word and DOCX files in our project folders. For us this was the first deliberate compaction of Markdown documents. Some projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ. We have not measured how much the compacted core loses against the originals, so we report the sizes, not a loss figure.
 
 What the engine alone did on our measured tests: ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10), 100% on Decisions and on BIG-Bench, 93.3% on AIME 2026, 90% on GPQA, 88.9% on LongBench v2 (nine questions) and 80% on LiveCodeBench. Its weak spot is ARC-AGI-2 (0 of 10). We did not run a separate accuracy test on each private project, so for them we report the volume and the compaction, not an accuracy figure. All scores are in the [results tables](#what-we-develop-and-what-we-measured).
 
