@@ -120,6 +120,8 @@ fn in_sandbox(dir: &Path, script: &str) -> Result<Run, String> {
     let mut output = tail(&read("out"));
     if code.trim() == "137" {
         output.push_str("\n[stopped: time limit]");
+    } else if code.trim() != "0" && output.trim().is_empty() {
+        output.push_str(&format!("[exit {}]", code.trim()));
     }
     Ok(Run { passed: code.trim() == "0", output })
 }

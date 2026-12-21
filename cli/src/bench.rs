@@ -463,6 +463,7 @@ mod tests {
         assert!(describe(&outcome).contains("Checked:") && !describe(&outcome).contains("NOT verified"));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn answers_written_elsewhere_get_the_same_tests() {
         let dir = std::env::temp_dir().join(format!("subq-score-{}", std::process::id()));
@@ -475,10 +476,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn hidden_tests_score_only_what_really_runs() {
         assert!(passes(Some("def f():\n    return 1\n"), "assert f() == 1"));
         assert!(!passes(Some("def f():\n    return 2\n"), "assert f() == 1"));
         assert!(!passes(None, "assert True"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn hidden_tests_refuse_to_run_without_linux_sandbox() {
+        assert!(!passes(Some("def f():\n    return 1\n"), "assert f() == 1"));
     }
 }
