@@ -1,9 +1,13 @@
 //! Full-screen alternate-buffer TUI for `subq` (TTY only; pure std + libc).
 
+#[cfg(unix)]
 use std::fmt::Write as FmtWrite;
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 
+#[cfg(unix)]
 use crate::{
     agent, agent_info, api, complete_input, crew, effort_label, fixed_effort, format_cost, load_pricing, log_usage,
     profiles, read_byte, read_utf8_char, resolve_work_model_arg, send_chat_or_mock, find_profile, models, Pricing,
@@ -25,9 +29,11 @@ fn wheel(seq: &[u8]) -> Option<bool> {
 }
 
 /// Keys typed while SubQ worked, read again once it has answered.
+#[cfg_attr(not(unix), allow(dead_code))]
 type Queued = std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u8>>>;
 
 /// The terminal, with the queued keys served first.
+#[cfg_attr(not(unix), allow(dead_code))]
 struct Typed<R> {
     queued: Queued,
     inner: R,
@@ -47,6 +53,7 @@ impl<R: std::io::Read> std::io::Read for Typed<R> {
 
 /// While an answer is awaited the wheel and PgUp/PgDn still scroll; every
 /// other key is kept for later. Returns true if the view moved.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn busy_keys(bytes: &[u8], scroll: &mut usize, queued: &mut std::collections::VecDeque<u8>) -> bool {
     let (mut i, before) = (0, *scroll);
     while i < bytes.len() {
@@ -76,6 +83,7 @@ fn busy_keys(bytes: &[u8], scroll: &mut usize, queued: &mut std::collections::Ve
 }
 
 /// Whatever is waiting on the terminal right now, without blocking.
+#[cfg(unix)]
 fn waiting_input() -> Vec<u8> {
     let mut ready = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
     let mut buf = [0u8; 512];
@@ -87,6 +95,7 @@ fn waiting_input() -> Vec<u8> {
 }
 
 /// `/save`: the conversation as shown, in a new file. No file is overwritten.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn save_chat(chat: &str, arg: &str, home: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let path = match arg.strip_prefix("~/") {
         Some(rest) => home.join(rest),
@@ -102,11 +111,13 @@ fn save_chat(chat: &str, arg: &str, home: &std::path::Path) -> Result<std::path:
     Ok(path)
 }
 
+#[cfg(unix)]
 struct TuiGuard {
     fd: libc::c_int,
     orig: libc::termios,
 }
 
+#[cfg(unix)]
 impl TuiGuard {
     fn enter(fd: libc::c_int) -> std::io::Result<Self> {
         let mut orig: libc::termios = unsafe { std::mem::zeroed() };
@@ -129,6 +140,7 @@ impl TuiGuard {
     }
 }
 
+#[cfg(unix)]
 impl Drop for TuiGuard {
     fn drop(&mut self) {
         unsafe {
@@ -140,6 +152,7 @@ impl Drop for TuiGuard {
     }
 }
 
+#[cfg(unix)]
 pub fn term_size() -> (usize, usize) {
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
@@ -148,6 +161,12 @@ pub fn term_size() -> (usize, usize) {
     } else {
         (80, 24)
     }
+}
+
+#[cfg(not(unix))]
+#[allow(dead_code)]
+pub fn term_size() -> (usize, usize) {
+    (80, 24)
 }
 
 // ---------------------------------------------------------------- layout & styling
@@ -194,6 +213,7 @@ pub fn compute_layout(cols: usize, rows: usize, desired_overlay_rows: usize) -> 
     }
 }
 
+#[cfg(unix)]
 #[derive(Clone, Copy)]
 enum LineStyle {
     Normal,
@@ -203,6 +223,7 @@ enum LineStyle {
     CardBorder,
 }
 
+#[cfg(unix)]
 #[derive(Clone)]
 struct StyledLine {
     text: String,
@@ -298,6 +319,7 @@ pub fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
     out
 }
 
+#[cfg(unix)]
 fn truncate_chars(s: &str, max_chars: usize) -> String {
     let count = s.chars().count();
     if count <= max_chars {
@@ -311,6 +333,7 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+#[cfg(unix)]
 fn pad_right(s: &str, width: usize) -> String {
     let t = truncate_chars(s, width);
     let len = t.chars().count();
@@ -323,6 +346,7 @@ fn pad_right(s: &str, width: usize) -> String {
 
 // ---------------------------------------------------------------- TUI state & rendering
 
+#[cfg(unix)]
 struct TuiApp {
     work: Vec<Profile>,
     active: Profile,
@@ -357,6 +381,7 @@ struct TuiApp {
     python: bool,
 }
 
+#[cfg(unix)]
 impl TuiApp {
     fn new() -> Self {
         let work = profiles("work");
@@ -766,6 +791,11 @@ impl TuiApp {
     }
 
     fn cmd_verify(&mut self, task: &str) {
+        if !harness_core::verify::python_available() {
+            self.push(LineStyle::Dim, "Python sandbox is available on Linux only (requires bubblewrap and seccomp).");
+            self.push_blank();
+            return;
+        }
         let Some((key, _)) = api::resolve_api_key() else {
             self.push(LineStyle::Dim, "Not connected. Run /connect first.");
             self.push_blank();
@@ -1070,7 +1100,7 @@ impl TuiApp {
         }
         if text == "/save" || text.starts_with("/save ") {
             let chat: Vec<&str> = self.lines.iter().map(|line| line.text.as_str()).collect();
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+            let home = harness_core::paths::home_dir().unwrap_or_default();
             let note = match save_chat(&chat.join("\n"), text.trim_start_matches("/save").trim(), &home) {
                 Ok(path) => format!("Conversation written to {}", path.display()),
                 Err(e) => format!("Not written: {e}"),
@@ -1089,8 +1119,8 @@ impl TuiApp {
                     self.folder = None;
                     "Folder closed.".to_string()
                 }
-                path => match std::env::var_os("HOME").ok_or_else(|| "The home folder is unknown.".to_string())
-                    .and_then(|home| harness_core::files::open_root(path, std::path::Path::new(&home)))
+                path => match harness_core::paths::home_dir().ok_or_else(|| "The home folder is unknown.".to_string())
+                    .and_then(|home| harness_core::files::open_root(path, &home))
                 {
                     Ok(root) => {
                         let shown = format!("Work agents can now read {} (not change it). What they read is sent to SubQ.", root.display());
@@ -1537,6 +1567,7 @@ impl TuiApp {
     }
 }
 
+#[cfg(unix)]
 pub fn run_tui() -> u8 {
     let stdin = std::io::stdin();
     let fd = stdin.as_raw_fd();

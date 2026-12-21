@@ -33,7 +33,12 @@ pub fn open_root(input: &str, home: &Path) -> Result<PathBuf, String> {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     // Only folders under the home folder or on a mounted drive; hidden folders
     // hold keys and settings.
-    let inside = [home.clone(), "/mnt".into(), "/media".into(), "/run/media".into()]
+    let mut allowed = vec![home.clone()];
+    #[cfg(target_os = "linux")]
+    allowed.extend(["/mnt".into(), "/media".into(), "/run/media".into()]);
+    #[cfg(target_os = "macos")]
+    allowed.push("/Volumes".into());
+    let inside = allowed
         .iter()
         .find_map(|base| root.strip_prefix(base).ok().map(Path::to_path_buf));
     match inside {
@@ -87,7 +92,7 @@ pub fn confine(root: &Path, rel: &str, must_exist: bool) -> Result<PathBuf, Stri
         return Err("empty path".into());
     }
     let p = Path::new(rel);
-    if p.is_absolute() {
+    if p.is_absolute() || p.has_root() {
         return Err("absolute paths are not allowed; use a path relative to the project".into());
     }
     if p.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -118,7 +123,7 @@ pub fn confine(root: &Path, rel: &str, must_exist: bool) -> Result<PathBuf, Stri
 
 pub fn is_secret_path(p: &Path) -> bool {
     let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-    let full = p.to_string_lossy().to_ascii_lowercase();
+    let full = p.to_string_lossy().to_ascii_lowercase().replace('\\', "/");
     name == ".env"
         || name.starts_with(".env.")
         || name.ends_with(".pem")
@@ -247,9 +252,12 @@ mod tests {
             assert!(read_shown(&root, name, 1).is_err(), "{name} was read");
         }
         std::fs::write(root.join("ok.txt"), "hi").unwrap();
-        std::os::unix::fs::symlink("/etc", root.join("out")).unwrap();
-        assert!(std::process::Command::new("mkfifo").arg(root.join("pipe")).status().unwrap().success());
-        assert!(read_shown(&root, "pipe", 1).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc", root.join("out")).unwrap();
+            assert!(std::process::Command::new("mkfifo").arg(root.join("pipe")).status().unwrap().success());
+            assert!(read_shown(&root, "pipe", 1).is_err());
+        }
         assert_eq!(read_shown(&root, "ok.txt", 1).unwrap(), "hi");
         assert_eq!(list_shown(&root, ".").unwrap(), "ok.txt");
     }
@@ -270,6 +278,7 @@ mod tests {
         let d = tmp("read");
         std::fs::write(d.join("a.txt"), "hello").unwrap();
         std::fs::write(d.join("my-api-key.md"), "K").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/etc", d.join("link")).unwrap();
         assert_eq!(read_file(&d, "a.txt").unwrap(), "hello");
         assert!(list_dir(&d, ".").unwrap().contains("a.txt"));

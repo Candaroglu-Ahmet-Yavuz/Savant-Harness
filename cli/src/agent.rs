@@ -255,6 +255,8 @@ const DENY: &[&str] = &[
     "subq_api_key", "mkfs", "shutdown", "reboot", "poweroff", ":(){", "dd if=", "> /dev/sd",
     "chmod -r 777 /", "rm -rf /", "rm -rf ~", "rm -rf $home", "rm -rf *", "rm -fr /", "rm -fr ~",
     "| sh", "| bash", "|sh", "|bash", "~/.ssh", ".config/gh", "/etc/shadow",
+    "del /s", "rd /s", "rmdir /s", "format ", "remove-item ", "iex ", "invoke-expression",
+    "| iex", "|iex", "cmdkey",
 ];
 
 pub fn command_blocked(cmd: &str) -> Option<&'static str> {
@@ -269,17 +271,40 @@ fn tool_run_command(root: &Path, cmd: &str) -> Result<String, String> {
     if let Some(d) = command_blocked(cmd) {
         return Err(format!("command refused (contains `{d}`)"));
     }
-    let mut c = Command::new("bash");
-    c.arg("-c").arg(cmd).current_dir(root).env_clear();
-    for k in ["PATH", "HOME", "USER", "LANG", "TERM"] {
-        if let Ok(v) = std::env::var(k) {
-            c.env(k, v);
+    #[cfg(unix)]
+    let mut c = {
+        let mut c = Command::new("bash");
+        c.arg("-c").arg(cmd).current_dir(root).env_clear();
+        for k in ["PATH", "HOME", "USER", "LANG", "TERM"] {
+            if let Ok(v) = std::env::var(k) {
+                c.env(k, v);
+            }
         }
-    }
-    let bus = format!("/run/user/{}/bus", unsafe { libc::getuid() });
-    if Path::new(&bus).exists() {
-        c.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={bus}"));
-    }
+        #[cfg(target_os = "linux")]
+        {
+            let bus = format!("/run/user/{}/bus", unsafe { libc::getuid() });
+            if Path::new(&bus).exists() {
+                c.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={bus}"));
+            }
+        }
+        c
+    };
+    #[cfg(windows)]
+    let mut c = {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", cmd]).current_dir(root).env_clear();
+        for k in [
+            "PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+            "HOME", "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "LANG", "TERM",
+        ] {
+            if let Ok(v) = std::env::var(k) {
+                c.env(k, v);
+            }
+        }
+        c
+    };
+    #[cfg(not(any(unix, windows)))]
+    return Err("Running shell commands is not supported on this OS.".into());
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("spawn failed: {e}"))?;
     let start = Instant::now();
@@ -340,6 +365,7 @@ mod tests {
         assert!(confine(&d, "ok/file.txt", false).is_ok());
     }
 
+    #[cfg(unix)]
     #[test]
     fn confine_rejects_symlink_escape() {
         let d = tmp("symlink");
@@ -367,6 +393,7 @@ mod tests {
         assert!(execute(&d, &call("write_file", json!({"path":".git/hooks/x","content":"x"}))).starts_with("ERROR"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn commands_run_in_project_with_clean_env() {
         let d = tmp("cmd");
@@ -375,6 +402,16 @@ mod tests {
         assert!(r.contains("exit code: 0"), "{r}");
         assert!(r.contains(d.to_str().unwrap().trim_start_matches("/tmp")), "{r}");
         assert!(r.contains("key=[]"), "{r}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn commands_run_in_project_with_clean_env() {
+        let d = tmp("cmd");
+        std::env::set_var("LEAK_PROBE_TOKEN", "should-not-leak");
+        let r = execute(&d, &call("run_command", json!({"command":"cd && echo key=[%LEAK_PROBE_TOKEN%]"})));
+        assert!(r.contains("exit code: 0"), "{r}");
+        assert!(!r.contains("should-not-leak"), "{r}");
     }
 
     #[test]

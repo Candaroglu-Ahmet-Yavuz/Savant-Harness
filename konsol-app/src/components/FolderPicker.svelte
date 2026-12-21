@@ -5,7 +5,7 @@
   let open = $state(false);
   let typed = $state("");
   let error = $state("");
-  const name = $derived(consoleState.workFolder?.split("/").filter(Boolean).at(-1) ?? "Folder");
+  const name = $derived(consoleState.workFolder?.split(/[/\\]/).filter(Boolean).at(-1) ?? "Folder");
 
   async function use(event: Event) {
     event.preventDefault();

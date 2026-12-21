@@ -554,8 +554,13 @@
             </button>
             <FolderPicker />
             {#if isWork}
-              <button type="button" class="composer-chip python-trigger" class:on={consoleState.workPython} aria-pressed={consoleState.workPython} title="Let the agent run Python in a sandbox (no network, no files) while it answers" onclick={() => (consoleState.workPython = !consoleState.workPython)}>Python</button>
-              <button type="button" class="composer-chip check-trigger" class:on={consoleState.workCheck} aria-pressed={consoleState.workCheck} title="Run the code in a sandbox and fix it until the checks pass (Python)" onclick={() => (consoleState.workCheck = !consoleState.workCheck)}>Check</button>
+              {#if consoleState.pythonAvailable}
+                <button type="button" class="composer-chip python-trigger" class:on={consoleState.workPython} aria-pressed={consoleState.workPython} title="Let the agent run Python in a sandbox (no network, no files) while it answers" onclick={() => (consoleState.workPython = !consoleState.workPython)}>Python</button>
+                <button type="button" class="composer-chip check-trigger" class:on={consoleState.workCheck} aria-pressed={consoleState.workCheck} title="Run the code in a sandbox and fix it until the checks pass (Python)" onclick={() => (consoleState.workCheck = !consoleState.workCheck)}>Check</button>
+              {:else}
+                <button type="button" class="composer-chip python-trigger" disabled title="Python sandbox is Linux only">Python · Linux only</button>
+                <button type="button" class="composer-chip check-trigger" disabled title="Python sandbox is Linux only">Check · Linux only</button>
+              {/if}
             {/if}
           </div>
 

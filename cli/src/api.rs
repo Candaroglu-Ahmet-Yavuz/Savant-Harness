@@ -11,11 +11,13 @@
 //!     1. `SUBQ_FORCE_MOCK=1` -> disabled (mock mode)
 //!     2. `SUBQ_API_KEY` env var (never written to keyring)
 //!     3. `SUBQ_SAVANT_API_KEY` env var (never written to keyring)
-//!     4. System keyring (`secret-tool lookup service savant-harness account subq`)
+//!     4. OS keyring (`secret-tool` on Linux, Keychain on macOS, Credential Manager on Windows)
 
 use serde::Serialize;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -89,7 +91,7 @@ fn available_tools(root: Option<&std::path::Path>, python: bool) -> Vec<serde_js
     let mut tools = if root.is_some() {
         serde_json::from_str(harness_core::files::READ_TOOLS).expect("valid read tools")
     } else { Vec::new() };
-    if python {
+    if python && harness_core::verify::python_available() {
         tools.push(harness_core::verify::chat_python_tool());
     }
     tools
@@ -273,112 +275,18 @@ fn curl_bin() -> String {
         .unwrap_or_else(|| "curl".to_string())
 }
 
-fn secret_tool_bin() -> String {
-    std::env::var("SUBQ_SECRET_TOOL_BIN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "secret-tool".to_string())
-}
-
-fn apply_dbus_env(cmd: &mut Command) {
-    // A stale address (e.g. a dead /tmp/dbus-* socket inherited by a long-lived
-    // terminal) must not block the keyring: fall back to the user bus.
-    let has_dbus = std::env::var("DBUS_SESSION_BUS_ADDRESS")
-        .map(|v| {
-            let v = v.trim();
-            if v.is_empty() { return false; }
-            match v.strip_prefix("unix:path=") {
-                Some(rest) => std::path::Path::new(rest.split(',').next().unwrap_or("")).exists(),
-                None => true,
-            }
-        })
-        .unwrap_or(false);
-    if !has_dbus {
-        let uid = unsafe { libc::getuid() };
-        cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path=/run/user/{uid}/bus"));
-    }
-}
-
-// ---------------------------------------------------------------- keyring (secret-tool)
+// ---------------------------------------------------------------- OS keyring
 
 pub fn keyring_lookup() -> Option<String> {
-    let mut cmd = Command::new(secret_tool_bin());
-    apply_dbus_env(&mut cmd);
-    let out = cmd
-        .args(["lookup", "service", "savant-harness", "account", "subq"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if key.is_empty() {
-        None
-    } else {
-        Some(key)
-    }
+    harness_core::keyring::lookup()
 }
 
 pub fn keyring_store(key: &str) -> Result<(), String> {
-    let trimmed = key.trim();
-    if trimmed.is_empty() {
-        return Err("API key cannot be empty.".to_string());
-    }
-    let mut cmd = Command::new(secret_tool_bin());
-    apply_dbus_env(&mut cmd);
-    let mut child = cmd
-        .args([
-            "store",
-            "--label=Savant-Harness SubQ API key",
-            "service",
-            "savant-harness",
-            "account",
-            "subq",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to run secret-tool: {e}"))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(trimmed.as_bytes())
-            .map_err(|e| format!("Failed to pass key to secret-tool: {e}"))?;
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("secret-tool failed: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if err.is_empty() {
-            return Err("Could not store API key in system keyring (secret-tool failed).".to_string());
-        }
-        return Err(format!("Could not store API key in system keyring: {err}"));
-    }
-    Ok(())
+    harness_core::keyring::store(key)
 }
 
 pub fn keyring_clear() -> Result<(), String> {
-    let mut cmd = Command::new(secret_tool_bin());
-    apply_dbus_env(&mut cmd);
-    let out = cmd
-        .args(["clear", "service", "savant-harness", "account", "subq"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("Failed to run secret-tool: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if !err.is_empty() {
-            return Err(format!("Could not clear system keyring: {err}"));
-        }
-    }
-    Ok(())
+    harness_core::keyring::clear()
 }
 
 /// Resolve the active SubQ API key (env var first, then system keyring).
@@ -413,10 +321,11 @@ impl TempFileGuard {
         let pid = std::process::id();
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("subq-req-{pid}-{seq}.json"));
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut f = opts
             .open(&path)
             .map_err(|e| format!("Failed to create temporary request file: {e}"))?;
         if let Err(e) = f.write_all(bytes) {
@@ -991,11 +900,13 @@ WORKING RULES: think with your own discipline ({th}); stay inside your role; do 
 
 // ---------------------------------------------------------------- no-echo secret input (TTY)
 
+#[cfg(unix)]
 struct NoEchoGuard {
     fd: libc::c_int,
     orig: libc::termios,
 }
 
+#[cfg(unix)]
 impl NoEchoGuard {
     fn enter(fd: libc::c_int) -> std::io::Result<Self> {
         let mut orig: libc::termios = unsafe { std::mem::zeroed() };
@@ -1011,6 +922,7 @@ impl NoEchoGuard {
     }
 }
 
+#[cfg(unix)]
 impl Drop for NoEchoGuard {
     fn drop(&mut self) {
         unsafe {
@@ -1020,6 +932,7 @@ impl Drop for NoEchoGuard {
 }
 
 /// Read a secret from stdin without echoing when attached to a TTY.
+#[cfg(unix)]
 pub fn read_secret_line(prompt: &str) -> Result<String, String> {
     use std::io::IsTerminal;
     let stdin = std::io::stdin();
@@ -1052,6 +965,53 @@ pub fn read_secret_line(prompt: &str) -> Result<String, String> {
         return Err("API key cannot be empty.".to_string());
     }
     Ok(key)
+}
+
+/// Read a secret without echoing on Windows via PowerShell `Read-Host -AsSecureString`.
+#[cfg(windows)]
+pub fn read_secret_line(prompt: &str) -> Result<String, String> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        let mut line = String::new();
+        let n = std::io::stdin()
+            .read_line(&mut line)
+            .map_err(|e| format!("Failed to read API key: {e}"))?;
+        if n == 0 {
+            return Err("No API key provided.".to_string());
+        }
+        let key = line.trim().to_string();
+        if key.is_empty() {
+            return Err("API key cannot be empty.".to_string());
+        }
+        return Ok(key);
+    }
+    eprint!("{prompt}");
+    let _ = std::io::stderr().flush();
+    let script = "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); \
+                  $s=Read-Host -AsSecureString; \
+                  $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); \
+                  try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)) } \
+                  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }";
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", script])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|_| "Hidden input failed; pipe the key via `subq connect --stdin`.".to_string())?;
+    if !out.status.success() {
+        return Err("Hidden input failed; pipe the key via `subq connect --stdin`.".to_string());
+    }
+    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if key.is_empty() {
+        return Err("API key cannot be empty.".to_string());
+    }
+    Ok(key)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn read_secret_line(_prompt: &str) -> Result<String, String> {
+    Err("Hidden input is unavailable on this OS; use `subq connect --stdin`.".to_string())
 }
 
 #[cfg(test)]
@@ -1195,6 +1155,28 @@ mod python_tool_tests {
         assert!(traces[0].contains("Python is off"));
     }
 
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn non_linux_omits_python_tool_and_refuses_calls() {
+        assert!(available_tools(None, true).is_empty());
+        let mut round = 0;
+        let mut traces = Vec::new();
+        let (reply, _, _) = chat_tool_loop("system", &[], "question", "max", None, true,
+            &mut |s| traces.push(s.to_string()), &mut |body| {
+                assert!(body.get("tools").is_none());
+                round += 1;
+                Ok(if round == 1 {
+                    json!({"choices":[{"message":{"tool_calls":[call("print(6*7)")]}}]})
+                } else {
+                    assert!(body["messages"][3]["content"].as_str().unwrap().contains("Linux only"));
+                    json!({"choices":[{"message":{"content":"answer"}}]})
+                })
+            }).unwrap();
+        assert_eq!(reply.content, "answer");
+        assert!(traces[0].contains("Linux only"));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn on_runs_and_returns_output_in_both_folder_modes() {
         for root in [None, Some(std::path::Path::new("."))] {
@@ -1216,6 +1198,7 @@ mod python_tool_tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn python_cap_counts_each_call_in_one_batch() {
         let mut round = 0;

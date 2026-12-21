@@ -9,7 +9,6 @@
 //! process arguments. SUBQ_FORCE_MOCK=1 disables key lookup (offline/mock mode).
 
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 pub const ENDPOINT: &str = "https://api.subq.ai/v1/chat/completions";
@@ -32,8 +31,8 @@ pub struct ApiReply {
     pub usage: Usage,
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+fn key_file() -> Option<std::path::PathBuf> {
+    crate::paths::config_dir().map(|d| d.join("api-key"))
 }
 
 fn clean_value(raw: &str) -> String {
@@ -63,10 +62,10 @@ pub fn key_source() -> Option<&'static str> {
             return Some("env SUBQ_SAVANT_API_KEY");
         }
     }
-    if let Some(h) = home() {
-        if let Ok(c) = std::fs::read_to_string(h.join(".config/savant-harness/api-key")) {
+    if let Some(path) = key_file() {
+        if let Ok(c) = std::fs::read_to_string(path) {
             if !clean_value(&c).is_empty() {
-                return Some("~/.config/savant-harness/api-key");
+                return Some(crate::paths::api_key_label());
             }
         }
     }
@@ -81,8 +80,8 @@ pub fn load_api_key() -> Option<String> {
             return Some(v);
         }
     }
-    let h = home()?;
-    if let Ok(c) = std::fs::read_to_string(h.join(".config/savant-harness/api-key")) {
+    let path = key_file()?;
+    if let Ok(c) = std::fs::read_to_string(path) {
         let v = clean_value(&c);
         if !v.is_empty() {
             return Some(v);

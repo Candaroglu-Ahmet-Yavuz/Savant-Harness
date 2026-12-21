@@ -1,0 +1,133 @@
+name: Build and Test
+
+on:
+  push:
+    branches:
+      - main
+      - mac-windows
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (x64)
+            os: ubuntu-latest
+            cli_bin: cli/target/release/subq
+            app_bin: konsol-app/src-tauri/target/release/savant-harness
+            artifact_suffix: linux-x64
+          - name: macOS (arm64)
+            os: macos-latest
+            cli_bin: cli/target/release/subq
+            app_bin: konsol-app/src-tauri/target/release/savant-harness
+            artifact_suffix: macos-arm64
+          - name: Windows (x64)
+            os: windows-latest
+            cli_bin: cli/target/release/subq.exe
+            app_bin: konsol-app/src-tauri/target/release/savant-harness.exe
+            artifact_suffix: windows-x64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            bubblewrap \
+            libseccomp-dev \
+            libsecret-tools \
+            curl \
+            python3
+          # Ubuntu 24.04 restricts unprivileged user namespaces used by bubblewrap tests.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: konsol-app/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: konsol-app
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check and build frontend
+        working-directory: konsol-app
+        run: |
+          pnpm check
+          pnpm build
+
+      - name: Test harness-core
+        working-directory: konsol-app/harness-core
+        run: cargo test --locked
+
+      - name: Test CLI (subq)
+        working-directory: cli
+        run: cargo test --locked
+
+      - name: Test desktop app (src-tauri)
+        working-directory: konsol-app/src-tauri
+        run: cargo test --locked
+
+      - name: Smoke test macOS Keychain round-trip
+        if: runner.os == 'macOS'
+        working-directory: konsol-app/harness-core
+        run: |
+          KC_PATH="$RUNNER_TEMP/savant-ci.keychain-db"
+          KC_PASS="ci-temp-pass-not-secret"
+          PREV_KC="$(security default-keychain -d user | tr -d ' "')"
+          security create-keychain -p "$KC_PASS" "$KC_PATH"
+          security set-keychain-settings -lut 300 "$KC_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KC_PATH"
+          security list-keychains -d user -s "$KC_PATH" "$PREV_KC"
+          security default-keychain -d user -s "$KC_PATH"
+          trap 'security default-keychain -d user -s "$PREV_KC" || true; security list-keychains -d user -s "$PREV_KC" || true; security delete-keychain "$KC_PATH" || true' EXIT
+          cargo test --locked keyring_roundtrip_smoke -- --ignored
+
+      - name: Smoke test Windows Credential Manager round-trip
+        if: runner.os == 'Windows'
+        working-directory: konsol-app/harness-core
+        run: cargo test --locked keyring_roundtrip_smoke -- --ignored
+
+      - name: Build CLI release binary
+        working-directory: cli
+        run: cargo build --release --locked
+
+      - name: Build desktop app release binary
+        working-directory: konsol-app/src-tauri
+        run: cargo build --release --locked --features custom-protocol
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: savant-harness-${{ matrix.artifact_suffix }}
+          if-no-files-found: error
+          path: |
+            ${{ matrix.cli_bin }}
+            ${{ matrix.app_bin }}

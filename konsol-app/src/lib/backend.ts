@@ -190,6 +190,15 @@ export interface ChatReply {
   runs: string[];
 }
 
+export async function fetchPythonAvailable(): Promise<boolean> {
+  if (!hasTauriRuntime()) return true;
+  try {
+    return Boolean(await invoke<boolean>("python_available"));
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchEngineStatus(): Promise<EngineStatus> {
   if (!hasTauriRuntime()) return { connected: false, masked: null };
   const raw = (await invoke<RawRecord>("engine_status")) ?? {};

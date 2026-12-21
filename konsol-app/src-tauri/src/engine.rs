@@ -1,8 +1,9 @@
 //! Live SubQ Savant engine for the desktop app.
 //!
 //! Security rules (do not weaken):
-//! - The API key lives only in the OS keyring (secret-tool). It is never
-//!   written to a file, localStorage, a log, or stdout/stderr.
+//! - The API key lives only in the OS keyring (Linux secret-tool, macOS Keychain,
+//!   Windows Credential Manager). It is never written to a file, localStorage,
+//!   a log, or stdout/stderr.
 //! - The key is never placed in process arguments: curl receives the
 //!   Authorization header on stdin (`-H @-`); the JSON body travels in a
 //!   0600 temp file that is deleted immediately after the call.
@@ -107,86 +108,27 @@ pub fn masked_key(key: &str) -> String {
 
 // ------------------------------------------------------------ keyring
 
-fn dbus_env(cmd: &mut Command) {
-    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
-        let uid = std::env::var("UID").unwrap_or_else(|_| {
-            Command::new("id")
-                .arg("-u")
-                .output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                .unwrap_or_else(|_| "1000".into())
-        });
-        cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path=/run/user/{uid}/bus"));
-    }
-}
-
-fn run_secret_tool(args: &[&str], stdin_data: Option<&str>) -> Result<std::process::Output, String> {
-    let mut cmd = Command::new("secret-tool");
-    cmd.args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    dbus_env(&mut cmd);
-    let mut child = cmd
-        .spawn()
-        .map_err(|_| "Keyring tool (secret-tool) is unavailable.".to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Some(data) = stdin_data {
-            let _ = stdin.write_all(data.as_bytes());
-        }
-    }
-    child
-        .wait_with_output()
-        .map_err(|_| "Keyring operation failed.".to_string())
-}
-
 pub fn lookup_key() -> Option<String> {
-    let out = run_secret_tool(
-        &["lookup", "service", "savant-harness", "account", "subq"],
-        None,
-    )
-    .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let key = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if key.is_empty() {
-        None
-    } else {
-        Some(key)
-    }
+    harness_core::keyring::lookup()
 }
 
 fn store_key(key: &str) -> Result<(), String> {
-    let out = run_secret_tool(
-        &[
-            "store",
-            "--label=Savant-Harness SubQ API key",
-            "service",
-            "savant-harness",
-            "account",
-            "subq",
-        ],
-        Some(key),
-    )?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err("Could not save the key to the system keyring.".into())
-    }
+    harness_core::keyring::store(key)
 }
 
 fn clear_key() -> Result<(), String> {
-    let out = run_secret_tool(
-        &["clear", "service", "savant-harness", "account", "subq"],
-        None,
-    )?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err("Could not remove the key from the system keyring.".into())
-    }
+    harness_core::keyring::clear()
 }
+
+#[cfg(windows)]
+fn hide_console(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut Command) {}
 
 pub fn status() -> EngineStatus {
     match lookup_key() {
@@ -254,7 +196,9 @@ fn curl_call(key: &str, url: &str, body: Option<&str>) -> Result<(u16, String), 
         args.push(url.into());
 
         let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
-        let mut child = Command::new(&curl_bin)
+        let mut cmd = Command::new(&curl_bin);
+        hide_console(&mut cmd);
+        let mut child = cmd
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -515,7 +459,9 @@ fn stream_once(
     let mut calls = Vec::new();
     let result = (|| {
         let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
-        let mut child = Command::new(&curl_bin)
+        let mut cmd = Command::new(&curl_bin);
+        hide_console(&mut cmd);
+        let mut child = cmd
             .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
             .arg(format!("@{}", path.display()))
             .arg(CHAT_URL)
@@ -579,6 +525,7 @@ pub fn send_chat_stream(
     if folder.is_some() {
         read_tools = serde_json::from_str(harness_core::files::READ_TOOLS).map_err(|_| "Could not prepare the file tools.".to_string())?;
     }
+    let python = python && harness_core::verify::python_available();
     let mut python_left = if python { MAX_PYTHON_CALLS } else { 0 };
     let mut runs = Vec::new();
 
@@ -831,6 +778,7 @@ data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arg
 mod python_tool {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn runs_the_program_shows_it_and_stops_at_the_limit() {
         let call = ToolCall { id: "p".into(), name: "run_python".into(), args: r#"{"code":"print(6*7)"}"#.into() };
@@ -839,5 +787,14 @@ mod python_tool {
         assert!(output.starts_with("Exit: success") && output.contains("42"), "{output}");
         assert!(shown.contains("print(6*7)") && shown.contains("42"));
         assert!(run_python_tool(&call, &mut left).0.contains("limit"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn refuses_python_outside_linux() {
+        let call = ToolCall { id: "p".into(), name: "run_python".into(), args: r#"{"code":"print(6*7)"}"#.into() };
+        let mut left = 1;
+        let (output, _) = run_python_tool(&call, &mut left);
+        assert!(output.contains("Linux only"), "{output}");
     }
 }

@@ -10,8 +10,10 @@ use harness_core::{router, runner, MockRequest};
 /// Old conversations imported by the user (a local JSON file); empty when there is none.
 #[tauri::command]
 fn read_history() -> String {
-    let home = home_dir().unwrap_or_default();
-    std::fs::read_to_string(home.join(".local/share/savant-harness/history.json")).unwrap_or_default()
+    let Some(path) = harness_core::paths::data_dir().map(|d| d.join("history.json")) else {
+        return String::new();
+    };
+    std::fs::read_to_string(path).unwrap_or_default()
 }
 
 #[derive(serde::Serialize)]
@@ -195,7 +197,7 @@ fn browser_nav(app: tauri::AppHandle, action: String) {
 
 /// The user's home folder on Linux, macOS and Windows.
 fn home_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
+    harness_core::paths::home_dir()
 }
 
 /// Write a text file into a folder the user chose (inside the home folder) under a safe,
@@ -262,6 +264,11 @@ fn send_mock(area: Area, model: String, effort: Effort, text: String) -> Result<
         model,
         effort,
     })
+}
+
+#[tauri::command]
+fn python_available() -> bool {
+    harness_core::verify::python_available()
 }
 
 #[tauri::command]
@@ -335,8 +342,8 @@ async fn send_chat_stream(
         None => None,
     };
     let system = with_field_notes(area, &model, system, &messages);
-    // Python runs for Work only, and only when the user switched it on.
-    let python = python.unwrap_or(false) && area == Area::Work;
+    // Python runs for Work only, on Linux only, and only when the user switched it on.
+    let python = python.unwrap_or(false) && area == Area::Work && harness_core::verify::python_available();
     tauri::async_runtime::spawn_blocking(move || {
         engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), python, &mut |code| ask_permission(&app, code), &mut |piece| {
             let _ = on_delta.send(piece.to_string());
@@ -385,8 +392,8 @@ fn with_field_notes(area: Area, model: &str, system: String, messages: &[engine:
 }
 
 fn open_root(input: &str) -> Result<std::path::PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or_else(|| "The home folder is unknown.".to_string())?;
-    harness_core::files::open_root(input, std::path::Path::new(&home))
+    let home = home_dir().ok_or_else(|| "The home folder is unknown.".to_string())?;
+    harness_core::files::open_root(input, &home)
 }
 
 /// Check a typed folder and give back its full path.
@@ -398,6 +405,9 @@ fn open_folder(path: String) -> Result<String, String> {
 /// Work only: answer a coding task through the run-and-check loop.
 #[tauri::command]
 async fn verify_task(model: String, effort: Effort, system: String, task: String) -> Result<engine::ChatReply, String> {
+    if !harness_core::verify::python_available() {
+        return Err("Python sandbox is available on Linux only (requires bubblewrap and seccomp).".into());
+    }
     if !catalog::profiles(Area::Work).iter().any(|profile| profile.id == model) {
         return Err(format!("Unknown Work agent: {model}"));
     }
@@ -451,6 +461,7 @@ fn main() {
             save_download,
             list_profiles,
             send_mock,
+            python_available,
             engine_status,
             connect_key,
             disconnect_key,
