@@ -60,7 +60,13 @@
     }
   }
 
-  const priceText = (v: number | null) => (v === null ? "" : String(v));
+  function priceText(v: number | null): string {
+    if (v === null) return "";
+    const text = String(v);
+    if (text.includes("e")) return text;
+    const [whole, fraction = ""] = text.split(".");
+    return `${whole}.${fraction.padEnd(2, "0")}`;
+  }
   function setPrice(field: keyof Pricing, raw: string): void {
     const trimmed = raw.trim();
     const value = trimmed === "" ? null : Number(trimmed);
@@ -248,7 +254,14 @@
   .settings-row > :last-child { justify-self: end; text-align: right; max-width: 100%; overflow-wrap: anywhere; }
   .settings-row strong { font-weight: 550; }
   .settings-input { width: min(100%, 250px); min-width: 0; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-subtle); color: var(--text); }
-  .price-input { width: min(100%, 140px); }
+  .settings-row > .price-input {
+    width: min(100%, 140px);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  .price-input::-webkit-inner-spin-button, .price-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   .settings-note { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 10px; }
   .engine-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
   .engine-status i { width: 7px; height: 7px; background: currentColor; border-radius: 50%; flex: none; }
