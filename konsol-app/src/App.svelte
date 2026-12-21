@@ -16,6 +16,7 @@
   import AutomationsPage from "./components/AutomationsPage.svelte";
   import SubagentsPage from "./components/SubagentsPage.svelte";
   import Topbar from "./components/Topbar.svelte";
+  import ResizeHandles from "./components/ResizeHandles.svelte";
   import Workspace from "./components/Workspace.svelte";
   import Panes from "./components/Panes.svelte";
   import Preview from "./components/Preview.svelte";
@@ -24,6 +25,7 @@
   import { addHistoryThreads, consoleState, initConsole, setArea, toggleTheme } from "./lib/store.svelte";
   import { readHistoryFile } from "./lib/backend";
 
+  let resizeEnabled = $state(false);
   let modelSearchInput: HTMLInputElement | null = $state(null);
   const split = $derived(consoleState.area === "chat" && paneState.tree !== null);
 
@@ -75,7 +77,8 @@
 
 <svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
 
-<Topbar />
+<ResizeHandles bind:enabled={resizeEnabled} />
+<Topbar reserveWindowEdges={resizeEnabled} />
 
 <main
   class="console"
@@ -111,4 +114,4 @@
 <Splash />
 <Dashboard />
 <PermissionCard />
-<ToolsPanel />
+<ToolsPanel reserveWindowEdges={resizeEnabled} />

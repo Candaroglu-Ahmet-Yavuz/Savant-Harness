@@ -6,6 +6,7 @@
   import LayoutMenu from "./LayoutMenu.svelte";
   import TabBar from "./TabBar.svelte";
 
+  let { reserveWindowEdges = false }: { reserveWindowEdges?: boolean } = $props();
   let menu: "broadcast" | "layout" | null = $state(null);
 
   function toggleMenu(which: "broadcast" | "layout") {
@@ -43,7 +44,7 @@
   }
 </script>
 
-<header class="topbar" data-tauri-drag-region>
+<header class="topbar" class:resize-inset={reserveWindowEdges} data-tauri-drag-region>
   <div class="topbar-left" data-tauri-drag-region>
     <img
       class="tb-logo"
@@ -131,3 +132,7 @@
 </header>
 
 <svelte:window onkeydown={onKeydown} onclick={closeMenuOutside} />
+
+<style>
+  .resize-inset { padding-top: 6px; }
+</style>

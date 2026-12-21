@@ -5,6 +5,8 @@
   import { tools } from "../lib/tools.svelte";
   import { consoleState } from "../lib/store.svelte";
 
+  let { reserveWindowEdges = false }: { reserveWindowEdges?: boolean } = $props();
+
   // ---------- Width: drag the left edge ----------
   const KEY = "savant-harness-toolsw";
   const clamp = (w: number) => Math.min(Math.max(w, 320), window.innerWidth);
@@ -135,7 +137,14 @@
     const el = slot;
     const place = () => {
       const r = el.getBoundingClientRect();
-      void browserShow(src, r.left, r.top, r.width, r.height).catch((e) => (webNote = String(e)));
+      // A native child webview sits above the DOM. Leave the outer resize grips uncovered.
+      const inset = reserveWindowEdges ? 10 : 0;
+      const x = Math.max(inset, r.left);
+      const y = Math.max(inset, r.top);
+      const w = Math.min(window.innerWidth - inset, r.right) - x;
+      const h = Math.min(window.innerHeight - inset, r.bottom) - y;
+      if (w <= 0 || h <= 0) { void browserHide().catch(() => {}); return; }
+      void browserShow(src, x, y, w, h).catch((e) => (webNote = String(e)));
     };
     place();
     const ro = new ResizeObserver(place);
