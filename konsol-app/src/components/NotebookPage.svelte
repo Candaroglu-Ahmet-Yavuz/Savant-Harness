@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import Select from "./Select.svelte";
   import { consoleState } from "../lib/store.svelte";
   import { THEMES, deleteNote, newNote, notebook, saveNotes, themeCss, type Note } from "../lib/notes.svelte";
 
@@ -21,6 +22,13 @@
     else if (n.modelId) parts.push(n.modelId);
     return parts.length ? `The model sees this note in: ${parts.join(" and ")}.` : "Private: no model sees this note.";
   };
+  const projectOptions = $derived([{ value: "", label: "None" }, ...consoleState.projects.map((p) => ({ value: p.id, label: p.name }))]);
+  const modelOptions = $derived([
+    { value: "", label: "None" },
+    { value: "*", label: "All models" },
+    ...consoleState.profiles.chat.map((p) => ({ value: p.id, label: `Chat · ${p.id}` })),
+    ...consoleState.profiles.work.map((p) => ({ value: p.id, label: `Work · ${p.id}` })),
+  ]);
   const projectName = (id?: string) => consoleState.projects.find((p) => p.id === id)?.name ?? "";
   const when = (ts: number) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const banner = (n: Note) =>
@@ -129,20 +137,10 @@
       <div class="nb-body">
         <input class="nb-title" placeholder="Untitled note" bind:value={current.title} oninput={() => touch(current)} />
         <div class="nb-meta">
-          <label>Project
-            <select bind:value={current.projectId} onchange={() => touch(current)}>
-              <option value={undefined}>None</option>
-              {#each consoleState.projects as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-            </select>
-          </label>
-          <label>AI model
-            <select bind:value={current.modelId} onchange={() => touch(current)}>
-              <option value={undefined}>None</option>
-              <option value="*">All models</option>
-              <optgroup label="Chat models">{#each consoleState.profiles.chat as p (p.id)}<option value={p.id}>{p.id}</option>{/each}</optgroup>
-              <optgroup label="Work models">{#each consoleState.profiles.work as p (p.id)}<option value={p.id}>{p.id}</option>{/each}</optgroup>
-            </select>
-          </label>
+          <span class="lbl">Project</span>
+          <Select value={current.projectId ?? ""} label="Project" options={projectOptions} onpick={(v) => { current.projectId = v || undefined; touch(current); }} />
+          <span class="lbl">AI model</span>
+          <Select value={current.modelId ?? ""} label="AI model" options={modelOptions} onpick={(v) => { current.modelId = v || undefined; touch(current); }} />
           <span class="hint">{sharing(current)}</span>
           <span class="grow"></span>
           <button type="button" class="danger" onclick={() => askDelete(current.id)}>{confirmDel === current.id ? "Click again to delete" : "Delete"}</button>
@@ -202,7 +200,7 @@
   .nb-body { padding: 18px 32px 28px; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; width: 100%; box-sizing: border-box; }
   .nb-title { font-size: 28px; font-weight: 700; border: 0; outline: none; background: transparent; color: var(--text); width: 100%; }
   .nb-meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-  .nb-meta select { height: 26px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; margin-left: 6px; }
+  .lbl { color: var(--muted); }
   .grow { flex: 1; }
   .danger { height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid #b42318; background: transparent; }
   .nb-box { display: flex; flex-direction: column; flex: 1; min-height: 360px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { listMethods, saveMethod, resetMethod, type Method } from "../lib/backend";
+  import Select from "./Select.svelte";
 
   let methods = $state<Method[]>([]);
   let name = $state("");
@@ -45,11 +46,7 @@
 
 <details class="methods" ontoggle={(event) => (event.currentTarget as HTMLDetailsElement).open && load()}>
   <summary>Methods · SUB-Q6.4-Robust</summary>
-  <select aria-label="Method" value={name} onchange={(event) => pick(event.currentTarget.value)}>
-    {#each methods as method (method.name)}
-      <option value={method.name}>{method.name}{method.custom ? " (yours)" : ""}</option>
-    {/each}
-  </select>
+  <Select value={name} label="Method" options={methods.map((m) => ({ value: m.name, label: m.name + (m.custom ? " (yours)" : "") }))} onpick={(v) => pick(v)} />
   <input aria-label="Method name" bind:value={name} placeholder="name-of-method" />
   <textarea aria-label="Method text" rows="12" bind:value={text}></textarea>
   <div class="methods-actions">

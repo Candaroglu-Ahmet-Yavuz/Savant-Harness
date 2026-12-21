@@ -1,5 +1,6 @@
 <script lang="ts">
   import { consoleState } from "../lib/store.svelte";
+  import Select from "./Select.svelte";
   import { addAutomation, automations, removeAutomation, runAutomation, saveAutomations, scheduleText } from "../lib/automations.svelte";
 
   let name = $state("");
@@ -7,7 +8,11 @@
   let area = $state<"chat" | "work">("chat");
   let model = $state("");
   let mode = $state<"daily" | "every">("daily");
-  let time = $state("09:00");
+  let hour = $state("09");
+  let minute = $state("00");
+  const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+  const minuteOptions = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+  const time = $derived(`${hour}:${minute}`);
   let minutes = $state(60);
 
   const models = $derived(consoleState.profiles[area]);
@@ -35,17 +40,18 @@
     </div>
     <textarea placeholder="What should be sent to the model?" bind:value={prompt}></textarea>
     <div class="row">
-      <label>Area
-        <select bind:value={area}><option value="chat">Chat</option><option value="work">Work</option></select>
-      </label>
-      <label>Model
-        <select bind:value={model}>{#each models as m (m.id)}<option value={m.id}>{m.id}</option>{/each}</select>
-      </label>
-      <label>Runs
-        <select bind:value={mode}><option value="daily">Every day at</option><option value="every">Every N minutes</option></select>
-      </label>
+      <span>Area</span>
+      <Select bind:value={area} label="Area" options={[{ value: "chat", label: "Chat" }, { value: "work", label: "Work" }]} />
+      <span>Model</span>
+      <Select bind:value={model} label="Model" options={models.map((m) => m.id)} />
+      <span>Runs</span>
+      <Select bind:value={mode} label="Runs" options={[{ value: "daily", label: "Every day at" }, { value: "every", label: "Every N minutes" }]} />
       {#if mode === "daily"}
-        <input type="time" bind:value={time} />
+        <div class="time-picker">
+          <Select bind:value={hour} label="Hour" options={hours} />
+          <span aria-hidden="true">:</span>
+          <Select bind:value={minute} label="Minute" options={minuteOptions} />
+        </div>
       {:else}
         <input type="number" min="1" class="num" bind:value={minutes} /> <span class="hint">minutes</span>
       {/if}
@@ -85,9 +91,10 @@
   .card h2 { font-size: 14px; margin: 0; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .grow { flex: 1; }
-  input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-family: inherit; }
+  input, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-family: inherit; }
   textarea { min-height: 80px; resize: vertical; }
   .num { width: 70px; }
+  .time-picker { display: inline-flex; align-items: center; gap: 4px; }
   button { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
   button:disabled { opacity: .4; cursor: default; }
   .primary { border-color: #8b5cf6; background: rgba(139, 92, 246, .25); }

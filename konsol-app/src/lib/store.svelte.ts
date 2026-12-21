@@ -588,7 +588,8 @@ export function setChatFolder(thread: ConversationThread, folder: string | null)
 export function startNewChat(projectId?: string | null): void {
   consoleState.view = "console";
   const area = consoleState.area;
-  const targetProjectId = projectId !== undefined ? projectId : consoleState.activeProjectId;
+  // A new chat starts clean: it is in a project only when one is passed (from a project's own page).
+  const targetProjectId = projectId !== undefined ? projectId : null;
   if (projectId !== undefined) {
     consoleState.activeProjectId = projectId;
   }
