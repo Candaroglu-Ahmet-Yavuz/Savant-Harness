@@ -39,7 +39,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 fn macos_store_script(key: &str) -> String {
     let hex = hex_encode(key.as_bytes());
     format!(
-        "add-generic-password -U -s \"{SERVICE}\" -a \"{ACCOUNT}\" -l \"{LABEL}\" -X {hex}\nquit\n"
+        "add-generic-password -U -s \"{SERVICE}\" -a \"{ACCOUNT}\" -l \"{LABEL}\" -X {hex}\n"
     )
 }
 
