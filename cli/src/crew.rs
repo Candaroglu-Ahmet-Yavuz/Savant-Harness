@@ -38,7 +38,9 @@ fn validate_terminal_id(target: &str) -> Result<&str, String> {
 
 fn run_hc(args: &[&str]) -> Result<String, String> {
     let bin = hc_bin();
-    let out = Command::new(&bin)
+    let mut cmd = Command::new(&bin);
+    harness_core::paths::scrub_secret_env(&mut cmd);
+    let out = cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -163,6 +163,7 @@ fn curl_call(key: &str, url: &str, body: Option<&str>) -> Result<(u16, String), 
 
     let result = (|| {
         let mut args: Vec<String> = vec![
+            "-q".into(),
             "-sS".into(),
             "--max-time".into(),
             (if body.is_some() { "86400" } else { "120" }).into(),
@@ -195,14 +196,18 @@ fn curl_call(key: &str, url: &str, body: Option<&str>) -> Result<(u16, String), 
         }
         args.push(url.into());
 
-        let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
+        let curl_bin = std::env::var_os("SUBQ_CURL_BIN")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(harness_core::paths::system_curl);
         let mut cmd = Command::new(&curl_bin);
+        harness_core::paths::scrub_secret_env(&mut cmd);
         hide_console(&mut cmd);
         let mut child = cmd
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Network error: cannot start curl.".to_string())?;
         if let Some(mut stdin) = child.stdin.take() {
@@ -458,11 +463,15 @@ fn stream_once(
 
     let mut calls = Vec::new();
     let result = (|| {
-        let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
+        let curl_bin = std::env::var_os("SUBQ_CURL_BIN")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(harness_core::paths::system_curl);
         let mut cmd = Command::new(&curl_bin);
+        harness_core::paths::scrub_secret_env(&mut cmd);
         hide_console(&mut cmd);
         let mut child = cmd
-            .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+            .args(["-q", "-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
             .arg(format!("@{}", path.display()))
             .arg(CHAT_URL)
             .stdin(Stdio::piped())

@@ -51,17 +51,9 @@ fn view_path(path: String) -> Result<ViewResult, String> {
         .find(|(ext, _)| lower.ends_with(ext))
         .map(|(_, mime)| *mime);
     if let Some(mime) = mime {
-        // A picture: shown in the panel as it is. Same rules as text files: no hidden or secret-looking names.
-        if name.starts_with('.') {
-            return Err("hidden files are not opened".into());
-        }
-        let resolved = harness_core::files::confine(&root, &name, true)?;
-        let size = std::fs::metadata(&resolved).map_err(|e| e.to_string())?.len();
-        if size > 8 * 1024 * 1024 {
-            return Err("The picture is larger than 8 MB.".into());
-        }
-        let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
-        return Ok(ViewResult { kind: "image".into(), path: root.join(&name).display().to_string(), text: format!("data:{mime};base64,{}", base64(&bytes)) });
+        // A picture: shown in the panel under the exact same canonical/hidden/system/secret rules as text.
+        let (resolved, bytes) = harness_core::files::read_shown_bytes(&root, &name, 8 * 1024 * 1024)?;
+        return Ok(ViewResult { kind: "image".into(), path: resolved.display().to_string(), text: format!("data:{mime};base64,{}", base64(&bytes)) });
     }
     let text = harness_core::files::read_shown(&root, &name, 1)?;
     Ok(ViewResult { kind: "file".into(), path: root.join(&name).display().to_string(), text })
@@ -200,35 +192,75 @@ fn home_dir() -> Option<std::path::PathBuf> {
     harness_core::paths::home_dir()
 }
 
-/// Write a text file into a folder the user chose (inside the home folder) under a safe,
-/// unused name and return its path.
-#[tauri::command]
-fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
-    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_').collect();
-    let safe = if safe.is_empty() || safe.starts_with('.') { "download.txt".to_string() } else { safe };
-    let home = home_dir().ok_or("No home folder")?;
+fn sanitize_download_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .collect();
+    let safe = safe.trim_end_matches(|c| c == '.' || c == ' ');
+    if safe.is_empty()
+        || safe.starts_with('.')
+        || harness_core::files::is_windows_reserved_name(safe)
+    {
+        "download.txt".to_string()
+    } else {
+        safe.to_string()
+    }
+}
+
+fn save_download_in(home: &std::path::Path, dir: &str, name: &str, content: &str) -> Result<String, String> {
+    use std::io::Write;
+    let safe = sanitize_download_name(name);
     let wanted = match dir.strip_prefix("~/") {
         Some(rest) => home.join(rest),
-        None if dir == "~" => home.clone(),
-        None => std::path::PathBuf::from(&dir),
+        None if dir == "~" => home.to_path_buf(),
+        None => std::path::PathBuf::from(dir),
     };
     let dir = std::fs::canonicalize(&wanted).map_err(|_| "That folder does not exist".to_string())?;
-    let home_real = std::fs::canonicalize(&home).map_err(|e| e.to_string())?;
+    let home_real = std::fs::canonicalize(home).map_err(|e| e.to_string())?;
     if !dir.is_dir() || !dir.starts_with(&home_real) {
         return Err("Choose an existing folder inside your home folder".into());
+    }
+    if harness_core::files::has_hidden_or_system_attr(&dir) {
+        return Err("Choose a normal visible folder inside your home folder".into());
     }
     let (stem, ext) = match safe.rsplit_once('.') {
         Some((s, e)) => (s.to_string(), format!(".{e}")),
         None => (safe.clone(), String::new()),
     };
-    let mut path = dir.join(&safe);
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{stem}-{n}{ext}"));
-        n += 1;
+    for n in 0..10_000u32 {
+        let candidate = if n == 0 {
+            safe.clone()
+        } else {
+            format!("{stem}-{n}{ext}")
+        };
+        let path = dir.join(&candidate);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(mut file) => {
+                file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(path.display().to_string());
+            }
+            // Also rejects dangling symlinks atomically without following them.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
     }
-    std::fs::write(&path, content).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    Err("Could not pick an unused file name in that folder.".into())
+}
+
+/// Write a text file into a folder the user chose (inside the home folder) under a safe,
+/// unused name and return its path. Never overwrites or follows symlinks.
+#[tauri::command]
+fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
+    let home = home_dir().ok_or("No home folder")?;
+    save_download_in(&home, &dir, &name, &content)
 }
 
 #[tauri::command]
@@ -480,4 +512,45 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Failed to launch Savant-Harness");
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_reserved_names_and_trailing_dots() {
+        assert_eq!(sanitize_download_name("CON.txt"), "download.txt");
+        assert_eq!(sanitize_download_name("nul"), "download.txt");
+        assert_eq!(sanitize_download_name("report.md."), "report.md");
+        assert_eq!(sanitize_download_name(".secret"), "download.txt");
+        assert_eq!(sanitize_download_name("notes-1.md"), "notes-1.md");
+    }
+
+    #[test]
+    fn save_download_is_atomic_and_never_follows_dangling_symlink() {
+        let base = std::env::temp_dir().join(format!("savant-dl-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        let downloads = home.join("Downloads");
+        let outside = base.join("outside.txt");
+        std::fs::create_dir_all(&downloads).unwrap();
+
+        let p1 = save_download_in(&home, "~/Downloads", "a.txt", "first").unwrap();
+        let p2 = save_download_in(&home, "~/Downloads", "a.txt", "second").unwrap();
+        assert_ne!(p1, p2);
+        assert_eq!(std::fs::read_to_string(&p1).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(&p2).unwrap(), "second");
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, downloads.join("dangling.txt")).unwrap();
+            let p3 = save_download_in(&home, "~/Downloads", "dangling.txt", "safe").unwrap();
+            assert!(!outside.exists(), "dangling symlink target was created outside home");
+            assert!(p3.ends_with("dangling-1.txt"), "{p3}");
+        }
+
+        assert!(save_download_in(&home, &base.display().to_string(), "escape.txt", "x").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

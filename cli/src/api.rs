@@ -268,11 +268,11 @@ fn api_base() -> String {
         .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
 }
 
-fn curl_bin() -> String {
-    std::env::var("SUBQ_CURL_BIN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "curl".to_string())
+fn curl_bin() -> PathBuf {
+    std::env::var_os("SUBQ_CURL_BIN")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(harness_core::paths::system_curl)
 }
 
 // ---------------------------------------------------------------- OS keyring
@@ -360,7 +360,9 @@ fn run_curl(
     };
 
     let mut cmd = Command::new(curl_bin());
+    harness_core::paths::scrub_secret_env(&mut cmd);
     cmd.args([
+        "-q",
         "-sS",
         "--max-time",
         CURL_MAX_TIME_SECS,
@@ -401,14 +403,7 @@ fn run_curl(
             6 => "Network error: could not resolve host (check internet connection).".to_string(),
             7 => "Network error: failed to connect to api.subq.ai.".to_string(),
             28 => "Request timed out after 600 seconds.".to_string(),
-            _ => {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                if err.is_empty() {
-                    format!("Network error (curl exit {code}).")
-                } else {
-                    format!("Network error: {err}")
-                }
-            }
+            _ => format!("Network error (curl exit {code})."),
         };
         return Err(msg);
     }
@@ -694,8 +689,10 @@ fn stream_request(
     let bytes = serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
     let tmp = TempFileGuard::write_json_0600(&bytes)?;
 
-    let mut child = Command::new(curl_bin())
-        .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+    let mut cmd = Command::new(curl_bin());
+    harness_core::paths::scrub_secret_env(&mut cmd);
+    let mut child = cmd
+        .args(["-q", "-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
         .arg(format!("@{}", tmp.path.display()))
         .arg(format!("{}/v1/chat/completions", api_base()))
         .stdin(Stdio::piped())
@@ -769,8 +766,10 @@ pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::V
     body["stream_options"] = serde_json::json!({"include_usage": true});
     let bytes = serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
     let tmp = TempFileGuard::write_json_0600(&bytes)?;
-    let mut child = Command::new(curl_bin())
-        .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+    let mut cmd = Command::new(curl_bin());
+    harness_core::paths::scrub_secret_env(&mut cmd);
+    let mut child = cmd
+        .args(["-q", "-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
         .arg(format!("@{}", tmp.path.display()))
         .arg(format!("{}/v1/chat/completions", api_base()))
         .stdin(Stdio::piped())
@@ -985,6 +984,8 @@ pub fn read_secret_line(prompt: &str) -> Result<String, String> {
         }
         return Ok(key);
     }
+    let ps = harness_core::paths::system_powershell()
+        .map_err(|_| "Hidden input failed; pipe the key via `subq connect --stdin`.".to_string())?;
     eprint!("{prompt}");
     let _ = std::io::stderr().flush();
     let script = "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); \
@@ -992,7 +993,9 @@ pub fn read_secret_line(prompt: &str) -> Result<String, String> {
                   $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); \
                   try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)) } \
                   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }";
-    let out = Command::new("powershell.exe")
+    let mut cmd = Command::new(ps);
+    harness_core::paths::scrub_secret_env(&mut cmd);
+    let out = cmd
         .args(["-NoProfile", "-Command", script])
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())

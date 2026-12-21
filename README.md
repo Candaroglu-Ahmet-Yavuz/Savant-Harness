@@ -313,7 +313,7 @@ The three Zenith agents can consult SubQ's Snap decision models on judgment ques
 
 ## Desktop app
 
-The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 13 MB and currently targets Linux/WebKitGTK.
+The desktop app is built with Tauri v2, Rust and Svelte 5. In CI (`build.yml`), release binaries compile and pass tests on Linux (x64, WebKitGTK), macOS Apple Silicon (`arm64` native), macOS Intel (`x64`, cross-compiled and tested via Rosetta 2), and Windows (`x64`). Real GUI launch, embedded browser, and `open_url` have not yet been manually tested on physical macOS or Windows desktops.
 
 <table>
 <tr>
@@ -332,11 +332,11 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 - Chat and Work areas, with replies that appear as they are written.
 - Chat split into two, three or four panes, and **Broadcast** to send one message to all of them. Right-click a pane to split east, west, north or south, zoom it or close it.
-- **Folder** button in Chat and Work: pick Desktop, Documents or Downloads in one click, or type a folder under your home folder, and the agent can list and read it (read only, hidden files stay closed, and what it reads is sent to SubQ).
+- **Folder** button in Chat and Work: pick Desktop, Documents or Downloads in one click, or type a folder under your home folder, and the agent can list and read it (read only; dotfiles and Windows `HIDDEN`/`SYSTEM` files and folders are blocked, and what it reads is sent to SubQ). Project file upload (`project_file_*`) is not part of this branch.
 - A message box that grows as you type, with pictures placed inside the text where you drop them.
 - Model picker grouped by family in Chat and by generation in Work, with **Low / High / Max** effort.
 - Snap decision questions for the Zenith agents in Work.
-- Real connection to SubQ Savant 1.4; the app keeps your API key in the system keyring.
+- Real connection to SubQ Savant 1.4; the app and `subq` store API keys only in the OS keyring (Linux `secret-tool`, macOS Keychain, Windows Credential Manager) and never pass them in `argv` or log raw helper stderr. Request JSON bodies (user messages, not the API key) use a temp file (`0600` on Unix; per-user `%TEMP%` on Windows without a custom DACL). Note: `harness-core::subq` keeps a legacy read-only `api-key` file fallback for compatibility; neither the app nor `subq` writes keys to that file.
 - Per-reply metrics: input, cached, output and reasoning tokens; latency; cost at $0.10 input, $0.01 cached and $0.50 output per 1M tokens.
 - Context panel with Tokenizer and the Timenizer stopwatch.
 - Dashboard, Calendar, Projects, and a Subagents page with 12 agents and 4 persona bots.
@@ -344,7 +344,7 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 ## CLI
 
-The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal UI.
+The `subq` command is a Rust binary with a full-screen termios terminal UI on Unix (Linux and macOS) and a line-mode REPL on Windows.
 
 <p align="center"><img src="docs/screenshots/17-cli-twelve-models.jpg" alt="The subq terminal UI listing the twelve Work agents of subq-savant-1.4 with their context size, role and way of thinking, SUB-Q6.4-Savant active at Max effort" width="100%"></p>
 <p align="center"><sub>The `subq` terminal UI after `/models`: the twelve Work agents with their context size (4M, 3M, 2M, 1M), role and way of thinking, the active one marked, and the model, effort, request, token and cost line at the bottom.</sub></p>
@@ -367,27 +367,34 @@ The program runs in a bubblewrap sandbox: no network, no home or project folder,
 
 ## Quick start
 
-### Prebuilt installers (Linux, macOS Apple Silicon & Intel, Windows)
+### Planned release installers (Linux, macOS Apple Silicon & Intel, Windows)
 
-When a release is published on GitHub Releases, each release contains `.deb` / `.AppImage` (Linux), `.dmg` (macOS Apple Silicon `arm64` and Intel `x64`), NSIS `.exe` / `.msi` (Windows), the `subq` CLI binary for every target, and `SHA256SUMS.txt`.
+The draft release workflow (`.github/workflows/release.yml`) is prepared to produce `.deb` / `.AppImage` (Linux), `.dmg` (macOS Apple Silicon `arm64` and Intel `x64`), NSIS `.exe` / `.msi` (Windows), the `subq` CLI binary for every target, `BUILD-INFO.txt`, and `SHA256SUMS.txt`. **These release bundles have not been built or published yet** — current CI (`build.yml`) only builds and tests the release binaries.
 
-- **Linux (builds from source, no sudo) / macOS (downloads release, verifies SHA-256, no Rust or sudo):**
+Download, inspect, and run an installer pinned to a specific release tag or commit SHA (do not blindly pipe an unpinned URL into a shell):
+
+- **Linux (builds from source with locked deps, no sudo) / macOS (downloads release, verifies SHA-256, no Rust or sudo):**
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash
-  # inspect options or dry-run first:
-  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash -s -- --help
-  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash -s -- --dry-run
+  curl -fsSL -o install.sh https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/<tag-or-sha>/install.sh
+  less install.sh
+  bash install.sh --help
+  bash install.sh --dry-run
+  bash install.sh
   ```
 - **Windows PowerShell (downloads release, verifies SHA-256, no admin):**
   ```powershell
-  irm https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.ps1 | iex
+  Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/<tag-or-sha>/install.ps1" -OutFile install.ps1 -UseBasicParsing
+  Get-Content install.ps1
+  .\install.ps1 -Help
+  .\install.ps1 -DryRun
+  .\install.ps1
   ```
-  (Set `$env:SAVANT_DRY_RUN="1"` or `$env:SAVANT_CLI_ONLY="1"` before running to dry-run or install only `subq`.)
 
-> **Unsigned builds ("unidentified developer" warning):** Release binaries are not code-signed or notarized yet.
-> - **macOS:** On first launch, right-click `Savant-Harness.app` and choose **Open** (or allow it under **System Settings → Privacy & Security → Open Anyway**).
-> - **Windows:** If SmartScreen prompts, click **More info → Run anyway**.
-> - **Python sandbox:** `run_python`, **Check**, `/verify`, and `/python` are **Linux only** (they require bubblewrap and libseccomp) and are disabled on macOS and Windows with no unsafe fallback.
+> **Security & platform notes:**
+> - **Integrity vs. signing:** `SHA256SUMS.txt` checks download integrity against the same release source; binaries are **not code-signed or notarized** yet.
+> - **macOS ("unidentified developer"):** On first launch, right-click `Savant-Harness.app` and choose **Open** (or allow it under **System Settings → Privacy & Security → Open Anyway**).
+> - **Windows (SmartScreen):** If prompted, click **More info → Run anyway**.
+> - **Python sandbox:** `run_python`, **Check**, `/verify`, and `/python` are **Linux only** (they require bubblewrap and libseccomp) and are disabled on macOS and Windows with no unsafe fallback. Note that `subq /do` is a separate approval-gated shell tool, **not** an isolated sandbox.
 
 ### Build from source (Linux)
 

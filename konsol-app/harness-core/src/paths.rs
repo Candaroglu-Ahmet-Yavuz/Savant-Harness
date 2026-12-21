@@ -5,6 +5,7 @@
 //! and Windows uses `%APPDATA%` (config) and `%LOCALAPPDATA%` (data).
 
 use std::path::PathBuf;
+use std::process::Command;
 
 pub const APP_DIR: &str = "savant-harness";
 
@@ -17,7 +18,61 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Per-user configuration directory (`pricing.toml`, `methods/`, optional `api-key`).
+/// Remove API key environment variables from child processes.
+pub fn scrub_secret_env(cmd: &mut Command) {
+    cmd.env_remove("SUBQ_API_KEY").env_remove("SUBQ_SAVANT_API_KEY");
+}
+
+/// Resolve the OS `curl` executable using an absolute trusted path when present.
+pub fn system_curl() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot")
+            .or_else(|| std::env::var_os("WINDIR"))
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let candidate = root.join("System32").join("curl.exe");
+        if candidate.is_file() {
+            return candidate;
+        }
+        return PathBuf::from("curl.exe");
+    }
+    #[cfg(unix)]
+    {
+        let candidate = PathBuf::from("/usr/bin/curl");
+        if candidate.is_file() {
+            return candidate;
+        }
+        PathBuf::from("curl")
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        PathBuf::from("curl")
+    }
+}
+
+/// Resolve Windows PowerShell using an absolute `%SystemRoot%` path (no PATH lookup).
+#[cfg(windows)]
+pub fn system_powershell() -> Result<PathBuf, String> {
+    let root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let ps = root
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    if ps.is_file() {
+        Ok(ps)
+    } else {
+        Err("System Windows PowerShell executable was not found.".to_string())
+    }
+}
+
+/// Per-user configuration directory (`pricing.toml`, `methods/`, optional legacy `api-key`).
 pub fn config_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -66,7 +121,7 @@ pub fn data_dir() -> Option<PathBuf> {
     }
 }
 
-/// Display label for the optional fallback API key file path.
+/// Display label for the optional legacy read-only API key file path.
 pub fn api_key_label() -> &'static str {
     #[cfg(target_os = "macos")]
     {
@@ -95,5 +150,6 @@ mod tests {
             assert!(data.ends_with(APP_DIR), "{data:?}");
         }
         assert!(api_key_label().contains(APP_DIR));
+        assert!(!system_curl().as_os_str().is_empty());
     }
 }
