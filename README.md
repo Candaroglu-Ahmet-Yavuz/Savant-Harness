@@ -425,4 +425,4 @@ Built by Yavuz.
 
 ## License
 
-License TBD. No `LICENSE` file has been chosen yet.
+MIT. See [LICENSE](LICENSE). The third-party libraries keep their own licenses, listed above.
