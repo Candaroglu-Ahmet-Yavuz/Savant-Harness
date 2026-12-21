@@ -9,11 +9,8 @@
     type Pricing,
   } from "../lib/store.svelte";
   import {
-    CAPTAIN_RULES,
     ENGINE_FACTS,
-    PATH_ROWS,
     TEAM_ROWS,
-    TERMINAL_ROWS,
   } from "../lib/team-env";
 
   let dialogEl: HTMLDialogElement | null = $state(null);
@@ -26,7 +23,6 @@
     { id: "engine", label: "Engine" },
     { id: "pricing", label: "Pricing" },
     { id: "team", label: "Team & agents" },
-    { id: "advanced", label: "Advanced" },
   ] as const;
   let activeSection = $state<(typeof sections)[number]["id"]>("general");
   const sectionTitle = $derived(sections.find((section) => section.id === activeSection)?.label ?? "General");
@@ -182,7 +178,7 @@
             </div>
             <p class="settings-note">Default: SubQ Savant 1.4 list price — input $0.10, cached $0.01, output $0.50 per 1M tokens. Reasoning tokens use the output price. Stored locally.</p>
           </section>
-        {:else if activeSection === "team"}
+        {:else}
           <section class="settings-card">
             <h4>Team</h4>
             {#each TEAM_ROWS as row (row.role)}
@@ -192,26 +188,6 @@
                 <code class="mono">{row.model}</code>
                 <p class="settings-note">{row.work}</p>
               </div>
-            {/each}
-          </section>
-        {:else}
-          <section class="settings-card">
-            <h4>Terminals (herdr / hc)</h4>
-            {#each TERMINAL_ROWS as row (row.goal)}
-              <div class="reference-row"><span>{row.goal}</span><code class="mono">{row.command}</code></div>
-            {/each}
-            <p class="settings-note">Read-only reference. Terminal addresses change per session; read them live with hc ls.</p>
-          </section>
-          <section class="settings-card">
-            <h4>Harness rules</h4>
-            <ul class="settings-rules">
-              {#each CAPTAIN_RULES as rule (rule)}<li>{rule}</li>{/each}
-            </ul>
-          </section>
-          <section class="settings-card">
-            <h4>Where things live</h4>
-            {#each PATH_ROWS as row (row.path)}
-              <div class="reference-row"><span>{row.what}</span><code class="mono">{row.path}</code></div>
             {/each}
           </section>
         {/if}
@@ -273,11 +249,6 @@
   .team-detail { display: grid; gap: 6px; padding: 10px 0 0; border-top: 1px solid var(--border); }
   .team-detail code { color: var(--text-secondary); overflow-wrap: anywhere; }
   .team-detail .settings-note { margin: 0; }
-  .reference-row { display: grid; gap: 7px; padding: 10px 0; border-top: 1px solid var(--border); }
-  .reference-row span { color: var(--text-secondary); }
-  .reference-row code { padding: 8px 10px; background: var(--bg-subtle); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
-  .settings-rules { margin: 0; padding: 0 0 0 20px; color: var(--text-secondary); }
-  .settings-rules li { padding: 5px 0; }
   @media (max-width: 640px) {
     .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .settings-nav { flex-direction: row; overflow: auto; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--border); }

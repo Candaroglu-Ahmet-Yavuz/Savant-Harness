@@ -5,7 +5,7 @@
 **Author:** Savant-Harness · **Date:** December 19, 2026
 **Single Source of Truth (Code):** `konsol-app/src/lib/agents-data.ts`
 **Underlying Engine:** `subq-savant-1.4` (single real model · 4,000,000 decimal context window · 128,000 max output · `reasoning_effort: low | high | max`).
-**Honesty Rule:** All 24 model names are harness profiles on `subq-savant-1.4`, not separately trained model weights (`ORTAK-BAGLAM.md:38`). Training status starts at `not started`, lessons start empty (`[]`), and scores display `not measured` (never fabricated `0`).
+**Honesty Rule:** All 24 model names are harness profiles on `subq-savant-1.4`, not separately trained model weights. Training status starts at `not started`, lessons start empty (`[]`), and scores display `not measured` (never fabricated `0`).
 
 ---
 
@@ -13,15 +13,13 @@
 
 - **Rule:** **Only `6.4` models can orchestrate** (`canOrchestrate = true` strictly when `tier === "6.4"`).
 - **Eligible Orchestrators (6 profiles):**
-  - Work: `SUB-Q6.4-Robust`, `SUB-Q6.4-Zenith`, `SUB-Q6.4-Savant` (`SAVANT-HARNESS-MASTER.md:89-93`)
-  - Chat: `SUB-Q6.4-Stark`, `SUB-Q6.4-Grand`, `SUB-Q6.4-Flash` (`SAVANT-HARNESS-MASTER.md:27-29`)
+  - Work: `SUB-Q6.4-Robust`, `SUB-Q6.4-Zenith`, `SUB-Q6.4-Savant`
+  - Chat: `SUB-Q6.4-Stark`, `SUB-Q6.4-Grand`, `SUB-Q6.4-Flash`
 - **Locked Tiers (18 profiles):** All `6.3`, `6.2`, and `6.1` profiles have `canOrchestrate = false` and `orchestrationLockReason = "Only 6.4 models can orchestrate"`. In `agents-data.ts`, `assertCanOrchestrate()` rejects any non-6.4 selection and the UI locks them from orchestrator assignment.
 
 ---
 
 ## 2. Chat Model Profiles (12 Records · Exact `catalog.rs` Order)
-
-Sources: `SAVANT-HARNESS-MASTER.md:13-38, 150-174`, `ORTAK-BAGLAM.md:64-71`, `EKIP/OPENCODE-2/PROFILLER.md:19-103`.
 
 | # | `id` / `displayName` | `tier` | `discipline` | `contextBudget` | `character` | `persona` (internal) | `canOrchestrate` | `effortDefault` | `delegatesTo` |
 |---:|---|---|---|---:|---|---|---|---|---|
@@ -42,8 +40,6 @@ Sources: `SAVANT-HARNESS-MASTER.md:13-38, 150-174`, `ORTAK-BAGLAM.md:64-71`, `EK
 
 ## 3. Work Model Profiles (12 Records · Exact `catalog.rs` Order)
 
-Sources: `SAVANT-HARNESS-MASTER.md:48-112`, `SUB-Q-MIMARI.md:11-90`, `SUB-Q-YETKINLIKLER.md:40-100`, `SUB-Q-6.4-SAVANT-ORKESTRATOR.md:1-74`, `src-tauri/src/catalog.rs:11-64`.
-
 | # | `id` / `displayName` | `tier` | `discipline` | `contextBudget` | `role` | `persona` | `canOrchestrate` | `effortDefault` | `delegatesTo` |
 |---:|---|---|---|---:|---|---|---|---|---|
 | 13 | `SUB-Q6.4-Robust` | 6.4 | Reflectical | 4,000,000 | admiral | Robust | **true** | High | `SUB-Q6.3-Vertex`, `SUB-Q6.3-Zenith`, `SUB-Q6.3-Savant`, `SUB-Q6.4-Zenith`, `SUB-Q6.4-Savant` |
@@ -62,8 +58,6 @@ Sources: `SAVANT-HARNESS-MASTER.md:48-112`, `SUB-Q-MIMARI.md:11-90`, `SUB-Q-YETK
 ---
 
 ## 4. Four Core Bots + Agent Orchestrator (5 Records)
-
-Sources: `SAVANT-HARNESS-MASTER.md:44-127`, `EN/AGENTS-DESIGN.md:§5`, `EKIP/GROK/ROUTER-ORKESTRATOR.md:§5`.
 
 | # | `id` | `displayName` | `kind` | Flagship Tier | Other Matrix Appearances | `canOrchestrate` | `effortDefault` |
 |---:|---|---|---|---|---|---|---|
@@ -90,9 +84,9 @@ Research-to-Decision Boundary:
  SUB-Q6.1-Savant* (no final decisions)  ──▶ SUB-Q6.2-Zenith* (when a decision is requested)
 ```
 
-**Mandatory Handoff Contract (`SAVANT-HARNESS-MASTER.md:128-133`):** Every delegation must carry all 7 fields:
+**Mandatory Handoff Contract:** Every delegation must carry all 7 fields:
 `source` · `target` · `problem` · `evidence` · `alternatives` · `uncertainties` · `requested_action`.
 
 **Items Marked `not specified`:**
-- `character` on Work persona profiles and core bots (`not specified` — Stark/Grand/Flash are Chat character profiles; Work selects personas directly, `ORTAK-BAGLAM.md:64-79`).
-- Snap-1.1 / 1.2 / 1.3 endpoints and live fine-tuning API (`not specified` / unknown, `ORTAK-BAGLAM.md:36`).
+- `character` on Work persona profiles and core bots (`not specified` — Stark/Grand/Flash are Chat character profiles; Work selects personas directly).
+- Snap-1.1 / 1.2 / 1.3 endpoints and live fine-tuning API (`not specified` / unknown).

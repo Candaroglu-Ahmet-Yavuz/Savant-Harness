@@ -26,7 +26,7 @@ SUB-Q6.1-Robust is a complementary expert in the Analytical generation. Its thin
 
 **Semantic, Hypothetical & Empirical Reasoning.** Works at three layers. Semantic layer: what do the words, framing and context say and imply? Hypothesis layer: what hidden assumptions underlie the problem, and what would the world look like if they were wrong? Empirical layer: which observation, source or test would distinguish each possibility, and was that check actually performed?
 
-The previous definition was only "semantic and empirical observation"; unknown assumptions, possible explanations and exploratory questioning were added to this definition (`SUB-Q-YETKINLIKLER.md` §2).
+The previous definition was only "semantic and empirical observation"; unknown assumptions, possible explanations and exploratory questioning were added to this definition.
 
 ## Task specialization
 
@@ -149,4 +149,4 @@ Then say that your model code is SUB-Q6.1-Robust and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if negative tests show it does not say "still uncertain" when evidence is available and does not treat untested assumptions as supported.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.

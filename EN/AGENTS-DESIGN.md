@@ -24,7 +24,7 @@ Unlike classic ephemeral "subagents" (disposable worker prompts spun up for one 
 
 ## 2. Bot Anatomy (6-Layer Inspectable Structure)
 
-Every bot is stored as a structured, versioned, user-inspectable record composed of six distinct layers (synthesized from `SAVANT-HARNESS-MASTER.md`, `MUSE/YUVA-YAPISI.md`, `SAVANT-CDX`/`SAVANT-MBR` audits, and `OpenBot` architectural analysis):
+Every bot is stored as a structured, versioned, user-inspectable record composed of six distinct layers:
 
 1. **Identity & Character (`Character`)**
    - `id`, `name`, `tagline`, `archetype`, `primaryDiscipline` (`6.1–6.4`), `matrixRoles` (flagship + specialist appearances across 6.1–6.4), `voice` (tone, cadence, communication style), `bio` (role identity), and `systemPromptFrame` (editable core character block).
@@ -110,7 +110,7 @@ Because `subq-savant-1.4` is accessed via a frozen chat-completions API (no weig
 
 ## 5. Character Cards for the Four Flagship Bots
 
-Each bot's identity is faithful to `SAVANT-HARNESS-MASTER.md` (§2–§4) while giving it a distinct, memorable, high-signal personality.
+Each bot's identity is faithful to `SAVANT-12-AGENTS.md` while giving it a distinct, memorable, high-signal personality.
 
 ### 1. Robust — *Chaotic Systems Orchestrator & Resilient Skeptic*
 - **Matrix Roles:** Flagship of `6.4 Reflectical` (4M · Chaotic Systems Management); Specialist in `6.2 Dialectical` (Socratic & Prospective Reasoning) and `6.1 Analytical` (Semantic, Hypothetical & Empirical Reasoning). Absent from `6.3`.

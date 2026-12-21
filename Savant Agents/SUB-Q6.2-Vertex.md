@@ -142,4 +142,4 @@ Then say that your model code is SUB-Q6.2-Vertex and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if every cell is shown to have a source or an explicit "assumption" label.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.

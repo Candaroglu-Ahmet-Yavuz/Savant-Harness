@@ -350,14 +350,14 @@ function buildChatProfiles(): AgentRecord[] {
               id: `mem-${id}-1`,
               scope: "domain",
               text: `Internal personas for ${tier} Chat: ${meta.internalPersonas}.`,
-              source: "SAVANT-HARNESS-MASTER.md §1",
+              source: "AI agents/AGENTS-CATALOG.md",
             },
           ],
           lessons: [],
           trainingStatus: "not started",
           scoreLabel: "not measured",
           effortDefault: spec.effortDefault,
-          sourceRef: "SAVANT-HARNESS-MASTER.md §1, §6; EKIP/OPENCODE-2/PROFILLER.md §2",
+          sourceRef: "AI agents/AGENTS-CATALOG.md",
         }),
       );
     }
@@ -409,7 +409,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Chaotic Systems Coordination", description: "Contain spiraling multi-variable processes." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3, §4; SUB-Q-MIMARI.md §2–§3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.4-Zenith",
@@ -436,7 +436,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
       { name: "Crisis Triage & Containment", description: "Rank urgent intervention options and priorities." },
       { name: "6.1 Rapid Discovery Dispatch", description: "Coordinate 6.1 Savant, Robust, and Vertex for rapid diagnostics." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3, §4; SUB-Q-MIMARI.md §2–§3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.4-Savant",
@@ -463,7 +463,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
       { name: "Evidence-Driven Decision Loop", description: "Compare, probe and decide with evidence audits." },
       { name: "Resource & Risk Auditing", description: "Verify feasibility and block unsupported actions." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §3, §4; SUB-Q-6.4-SAVANT-ORKESTRATOR.md",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   // 6.3 Synthetical (3M)
   {
@@ -491,7 +491,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
       { name: "Complex Systems Synthesis", description: "Unify multi-system relationships and trade-offs." },
       { name: "Alignment & Conflict Mapping", description: "Identify incompatibilities across components." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-MIMARI.md §2",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.3-Zenith",
@@ -517,7 +517,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Integrative Option Selection", description: "Select viable integration paths from synthesized findings." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §2–§3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.3-Savant",
@@ -542,7 +542,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "First-Principles Decomposition", description: "Break problems into invariants and alternative paths." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   // 6.2 Dialectical (2M)
   {
@@ -568,7 +568,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Dialectical Decision Making", description: "Weigh opposing arguments and issue justified decisions." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-MIMARI.md §2",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.2-Robust",
@@ -593,7 +593,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Socratic & Prospective Risk Audit", description: "Stress-test decisions for downstream failure scenarios." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-MIMARI.md §2",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.2-Vertex",
@@ -618,7 +618,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Comparative & Causal Modeling", description: "Benchmark options across cost and systemic impact." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   // 6.1 Analytical (1M)
   {
@@ -645,7 +645,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Analytical & Exploratory Research", description: "Surface causes, hypotheses, and evidence systematically." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-MIMARI.md §2",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.1-Robust",
@@ -670,7 +670,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Semantic & Empirical Auditing", description: "Examine context and expose hidden assumptions." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
   {
     id: "SUB-Q6.1-Vertex",
@@ -695,7 +695,7 @@ const WORK_SPECS: readonly WorkSpec[] = [
     skills: [
       { name: "Reverse Engineering & Dependency Scan", description: "Trace structures and failure points up front." },
     ],
-    sourceRef: "SAVANT-HARNESS-MASTER.md §2, §3; SUB-Q-YETKINLIKLER.md §3",
+    sourceRef: "AI agents/SAVANT-12-AGENTS.md",
   },
 ];
 
@@ -785,13 +785,13 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-robust-1", scope: "constraint", text: "Flagship in 6.4; specialist in 6.2 and 6.1; absent in 6.3.", source: "SAVANT-HARNESS-MASTER.md §2" },
+        { id: "bm-robust-1", scope: "constraint", text: "Flagship in 6.4; specialist in 6.2 and 6.1; absent in 6.3.", source: "AI agents/SAVANT-12-AGENTS.md" },
       ],
       lessons: [],
       trainingStatus: "not started",
       scoreLabel: "not measured",
       effortDefault: "High",
-      sourceRef: "SAVANT-HARNESS-MASTER.md §2–§4; EN/AGENTS-DESIGN.md §5",
+      sourceRef: "AI agents/SAVANT-12-AGENTS.md; AI agents/AGENTS-DESIGN.md §5",
     }),
     finalizeRecord({
       id: "bot-vertex",
@@ -826,13 +826,13 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-vertex-1", scope: "constraint", text: "Flagship in 6.3; specialist in 6.2 and 6.1; absent in 6.4.", source: "SAVANT-HARNESS-MASTER.md §2" },
+        { id: "bm-vertex-1", scope: "constraint", text: "Flagship in 6.3; specialist in 6.2 and 6.1; absent in 6.4.", source: "AI agents/SAVANT-12-AGENTS.md" },
       ],
       lessons: [],
       trainingStatus: "not started",
       scoreLabel: "not measured",
       effortDefault: "Medium",
-      sourceRef: "SAVANT-HARNESS-MASTER.md §2–§3; EN/AGENTS-DESIGN.md §5",
+      sourceRef: "AI agents/SAVANT-12-AGENTS.md; AI agents/AGENTS-DESIGN.md §5",
     }),
     finalizeRecord({
       id: "bot-zenith",
@@ -868,13 +868,13 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-zenith-1", scope: "constraint", text: "Flagship in 6.2; 6.4 crisis model (via SUB-Q6.4-Zenith); specialist in 6.3; absent in 6.1.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
+        { id: "bm-zenith-1", scope: "constraint", text: "Flagship in 6.2; 6.4 crisis model (via SUB-Q6.4-Zenith); specialist in 6.3; absent in 6.1.", source: "AI agents/SAVANT-12-AGENTS.md" },
       ],
       lessons: [],
       trainingStatus: "not started",
       scoreLabel: "not measured",
       effortDefault: "Medium",
-      sourceRef: "SAVANT-HARNESS-MASTER.md §2–§4; EN/AGENTS-DESIGN.md §5",
+      sourceRef: "AI agents/SAVANT-12-AGENTS.md; AI agents/AGENTS-DESIGN.md §5",
     }),
     finalizeRecord({
       id: "bot-savant",
@@ -909,13 +909,13 @@ function buildCoreBots(): AgentRecord[] {
         ],
       },
       memory: [
-        { id: "bm-savant-1", scope: "constraint", text: "Flagship in 6.1; 6.4 evidence model (via SUB-Q6.4-Savant); specialist in 6.3; absent in 6.2.", source: "SAVANT-HARNESS-MASTER.md §2–§4" },
+        { id: "bm-savant-1", scope: "constraint", text: "Flagship in 6.1; 6.4 evidence model (via SUB-Q6.4-Savant); specialist in 6.3; absent in 6.2.", source: "AI agents/SAVANT-12-AGENTS.md" },
       ],
       lessons: [],
       trainingStatus: "not started",
       scoreLabel: "not measured",
       effortDefault: "Medium",
-      sourceRef: "SAVANT-HARNESS-MASTER.md §2–§4; SUB-Q-6.4-SAVANT-ORKESTRATOR.md",
+      sourceRef: "AI agents/SAVANT-12-AGENTS.md",
     }),
   ];
 }

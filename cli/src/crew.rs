@@ -1,6 +1,5 @@
 //! Team, terminals (`hc` / herdr-core), and connected-models context for `subq`.
 //!
-//! Source: `~/Desktop/Savant-Harness/EN/TEAM-AND-TERMINALS.md`.
 //! Safety invariants:
 //! - Only read-only (`hc ls`, `hc read --lines 40`) and explicitly confirmed
 //!   message delivery (`hc send`) are invoked.

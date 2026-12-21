@@ -2,7 +2,6 @@
 
 # Savant-Harness — The 12 Core AI Agents / 12 Temel AI Ajanı
 
-Source / Kaynak: `Savant-Harness/SAVANT-HARNESS-MASTER.md` (§2 4×3 matrix, §3 triple identity, §4 orchestrator matrix, §5 rules).
 All 12 agents run on one real engine, **SubQ Savant 1.4**; they are harness profiles, not 12 separately trained models.
 12 ajanın hepsi tek bir gerçek motorda, **SubQ Savant 1.4** üzerinde çalışır; ayrı ayrı eğitilmiş 12 model değil, harness profilleridir.
 

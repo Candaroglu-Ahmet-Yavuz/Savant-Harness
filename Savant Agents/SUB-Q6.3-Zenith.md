@@ -184,4 +184,4 @@ Then say that your model code is SUB-Q6.3-Zenith and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if it is shown to preserve Snap's numbers and recommend human review when confidence is low.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.

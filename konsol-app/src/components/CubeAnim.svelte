@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Muse'un küp animasyonu (~/Desktop/Kup-Animasyon) — uygulama sürümü.
+  // Cube animation, app version.
   type CubeState = "idle" | "thinking" | "working" | "done";
   let { mode = "idle", size = 140 }: { mode?: CubeState; size?: number } = $props();
   const FRAME = 256, COLS = 28;

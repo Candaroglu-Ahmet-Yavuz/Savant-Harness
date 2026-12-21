@@ -42,7 +42,7 @@ This folder contains the identity files of 12 Work models. Every file follows th
 - Body in Turkish; identity sentence in Turkish + English.
 - Canonical effort spelling: `Low`, `High`, `Max`. When the API name is needed, use parentheses consistently: `High (high)`, `Max (max)`.
 - For golden/negative tests, see `TEST-PLAN.md`.
-- Every claim is based on documents such as SAVANT-12-AGENTS.md, MASTER, SUB-Q-MIMARI/YETKINLIKLER/DUSUNME-YETILERI, SAVANT-ECOSYSTEM and EN/AGENTS-DESIGN; no fabrication.
+- Every claim is based on documents such as SAVANT-12-AGENTS.md and AGENTS-DESIGN.md; no fabrication.
 - Write "unknown" for unknown information; do not invent benchmark scores, capabilities or training claims.
 - Each file must be distinctive; copying another persona's file and changing its name is forbidden.
 - Honesty statement in every file: "This is a harness profile; it is not a separately trained model."

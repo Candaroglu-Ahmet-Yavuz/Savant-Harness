@@ -239,4 +239,4 @@ Method files (aime, math, gsm8k, mmlu-pro, gpqa, code, arc, longbench, decision,
 - **Acceptance gate:** counts as "improved" if it is shown to justify which of two simultaneous needs it manages first.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.
