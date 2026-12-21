@@ -403,16 +403,9 @@ Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-tok
 
 Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand. Later changes to the app and CLI were then reflected here with other tools.
 
-## Built with
+## Built by
 
-Savant-Harness is directed by the repository owner and built with these AI tools:
-
-| Tool | Part in this repository |
-| --- | --- |
-| SubQ Savant 1.4 (SubQ) | Agent identity texts, repository documents, commits |
-| Claude (Anthropic) | Application and `subq` CLI code, documentation updates |
-| Codex (OpenAI) | English translation of the 12 agent profiles |
-| Antigravity (Google) | English translation of the design documents |
+Built by Yavuz.
 
 ## License
 
