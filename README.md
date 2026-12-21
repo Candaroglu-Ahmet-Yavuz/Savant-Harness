@@ -315,6 +315,9 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal UI.
 
+<p align="center"><img src="docs/screenshots/17-cli-twelve-models.jpg" alt="The subq terminal UI listing the twelve Work agents of subq-savant-1.4 with their context size, role and way of thinking, SUB-Q6.4-Savant active at Max effort" width="100%"></p>
+<p align="center"><sub>The `subq` terminal UI after `/models`: the twelve Work agents with their context size (4M, 3M, 2M, 1M), role and way of thinking, the active one marked, and the model, effort, request, token and cost line at the bottom.</sub></p>
+
 - Commands: `/connect`, `/status`, `/models`, `/use`, `/effort`, `/info`, `/usage`, `/do`, `/help`.
 - Replies appear as they are written, and the mouse wheel scrolls the conversation.
 - The three Zenith agents can consult Snap here too.
