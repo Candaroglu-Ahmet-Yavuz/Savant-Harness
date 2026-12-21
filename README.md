@@ -44,7 +44,7 @@ We develop contextmaxxing on one fixed engine: agent identities, a coach that na
 | 7 | ARC-AGI-2 | 40% | **50%** | 30% | 100% | 30% | 10 |
 | 8 | LiveCodeBench | 80% | 60% | 60% | 100% | 80% | 10 |
 | 9 | LongBench v2 | 88.9% | 88.9% | **100%** | 77.8% | **88.9%** | 9 |
-| 10 | **Average** | | | | **94.2%** | | |
+| 10 | **Average** | 87.9% | 85.8% | 85.1% | **94.2%** | 79.7% | |
 
 ### SUB-Q6.3
 
