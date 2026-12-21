@@ -443,6 +443,8 @@ Programs the code calls on your computer, none of them bundled here: `curl` (net
 
 Built by Yavuz.
 
+I use Arch, btw.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). The third-party libraries keep their own licenses, listed above.
