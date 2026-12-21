@@ -264,6 +264,12 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 <tr>
 <td colspan="2" align="center"><sub>Broadcast across four panes: one message goes to the Stark profile of each generation (6.4, 6.3, 6.2, 6.1), and each answers as its own family on the same engine, with its own token, latency and cost line.</sub></td>
 </tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/12-panes-own-model-and-effort.jpg" alt="Four chat panes, each with its own message box, its own model (SUB-Q6.4-Stark, SUB-Q6.4-Flash, SUB-Q6.4-Grand, SUB-Q6.2-Flash) and its own effort (Max, Low, High, Low)"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Panes with their own message box, model and effort: Stark at Max, Grand at High and two Flash profiles at Low answer the same question side by side. A profile that takes over a conversation tells which profile wrote the earlier reply.</sub></td>
+</tr>
 </table>
 
 - Chat and Work areas, with replies that appear as they are written.
