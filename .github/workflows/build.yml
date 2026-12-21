@@ -57,6 +57,7 @@ jobs:
             python3
           # Ubuntu 24.04 restricts unprivileged user namespaces used by bubblewrap tests.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          ls -ld /bin /lib /lib64 /usr/lib64 /usr/bin/sh /usr/bin/prlimit || true
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

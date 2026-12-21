@@ -33,6 +33,7 @@ pub fn open_root(input: &str, home: &Path) -> Result<PathBuf, String> {
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     // Only folders under the home folder or on a mounted drive; hidden folders
     // hold keys and settings.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_mut))]
     let mut allowed = vec![home.clone()];
     #[cfg(target_os = "linux")]
     allowed.extend(["/mnt".into(), "/media".into(), "/run/media".into()]);

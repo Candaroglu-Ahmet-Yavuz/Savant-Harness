@@ -6,9 +6,8 @@
 //! written without seeing the solution). Tests that score an answer must never
 //! be fed back through this loop.
 
-use std::path::Path;
 #[cfg(target_os = "linux")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::process::Command;
 #[cfg(target_os = "linux")]
@@ -81,8 +80,16 @@ fn sandbox() -> Command {
     clean_env(&mut command);
     command
         .args(["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr"])
-        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"])
-        .args(["--proc", "/proc", "--dev", "/dev"]);
+        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"]);
+    if Path::new("/usr/lib64").exists() {
+        // Debian/Ubuntu keep ld-linux in /usr/lib64; Arch symlinks /usr/lib64 -> lib.
+        command.args(["--symlink", "usr/lib64", "/lib64"]);
+    } else if Path::new("/lib64").is_dir() {
+        command.args(["--ro-bind", "/lib64", "/lib64"]);
+    } else {
+        command.args(["--symlink", "usr/lib", "/lib64"]);
+    }
+    command.args(["--proc", "/proc", "--dev", "/dev"]);
     command
 }
 

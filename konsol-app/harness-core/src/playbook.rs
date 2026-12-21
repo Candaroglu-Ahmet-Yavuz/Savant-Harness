@@ -46,13 +46,24 @@ pub fn user_dir() -> Option<PathBuf> {
     crate::paths::config_dir().map(|c| c.join("methods"))
 }
 
+fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
+    let rest = text.strip_prefix("---\r\n").or_else(|| text.strip_prefix("---\n"))?;
+    if let Some((head, body)) = rest.split_once("\r\n---\r\n") {
+        return Some((head, body));
+    }
+    if let Some((head, body)) = rest.split_once("\n---\n") {
+        return Some((head, body));
+    }
+    rest.split_once("\r\n---").or_else(|| rest.split_once("\n---"))
+}
+
 fn header<'a>(text: &'a str, key: &str) -> &'a str {
-    let block = text.strip_prefix("---\n").and_then(|t| t.split_once("\n---")).map_or("", |(head, _)| head);
+    let block = split_frontmatter(text).map_or("", |(head, _)| head);
     block.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':')).map_or("", str::trim)
 }
 
 fn body(text: &str) -> &str {
-    text.strip_prefix("---\n").and_then(|t| t.split_once("\n---\n")).map_or(text, |(_, rest)| rest).trim()
+    split_frontmatter(text).map_or(text, |(_, rest)| rest).trim()
 }
 
 fn valid_name(name: &str) -> bool {
@@ -263,6 +274,14 @@ mod tests {
     fn small_talk_gets_nothing() {
         assert_eq!(select("Hazır mısın?"), None);
         assert_eq!(select("Thanks, that was a good answer."), None);
+    }
+
+    #[test]
+    fn parses_crlf_frontmatter() {
+        let crlf = "---\r\ntitle: Mine\r\nstrong: aime\r\n---\r\nBody line.\r\n";
+        assert_eq!(super::header(crlf, "title"), "Mine");
+        assert_eq!(super::header(crlf, "strong"), "aime");
+        assert_eq!(super::body(crlf), "Body line.");
     }
 }
 
