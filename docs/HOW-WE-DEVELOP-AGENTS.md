@@ -23,7 +23,7 @@ Savant-Harness runs one engine, SubQ Savant 1.4. The agents are not separately t
 | Check loop (`/verify`, Check button) | Runs code in a sandbox, adds checks written without seeing the solution, lets a disputed check be judged, fixes and reruns |
 | Shared work discipline | Rule ledger, two readings, traps by kind of task, working efficiently |
 | System map (`shared/system-map.json`) | Short notes for a field, added only when the message is about it |
-| Method files (`shared/methods/`) | Detailed procedure, traps, a worked example and a final check for SUB-Q6.4-Robust; the user can edit them in the app or as files |
+| Method files (`shared/methods/`) | Detailed procedure, traps, a worked example and a final check for each of the twelve Work agents (twelve files, for example aime, arc, bbeh, code, gpqa, longbench); the user can edit them in the app or as files |
 | Identity of SUB-Q6.4-Robust | Which instruction wins, read everything first, independent passes (solver, skeptic, judge), a compact method index |
 | Large files and long replies | Files are read in parts; long replies are streamed; a cut reply says so |
 | Router effort | Stark, Grand and Flash have a fixed effort; Work agents choose |

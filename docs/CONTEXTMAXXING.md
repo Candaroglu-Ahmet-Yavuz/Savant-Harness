@@ -21,7 +21,7 @@ Measured: ten facts hidden in generated documents, asked in one request, at abou
 
 ## 2. What goes into the context changes the answer
 
-The harness adds, and only when the task needs it: the agent's identity, a shared method, short notes for the field of the question, and for SUB-Q6.4-Robust one detailed method file. No model weights change.
+The harness adds, and only when the task needs it: the agent's identity, a shared method, short notes for the field of the question, and, for the twelve Work agents, one detailed method file. No model weights change.
 
 ### Example: an evidence-law question (MMLU-Pro)
 
