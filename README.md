@@ -3,6 +3,8 @@
 **Contextmaxxing on SubQ Savant 1.4:** a desktop app (Tauri) and a Rust CLI (`subq`) that wrap one 4M-token engine with specialist profiles, a coach, routed method notes and a sandboxed code-check loop. `#BuiltWithSavant`
 
 <p align="center"><img src="docs/screenshots/14-work-screen.jpg" alt="Savant-Harness desktop app, Work area: one prompt box with the model picker, effort, Folder, Python and Check" width="100%"></p>
+<p align="center"><img src="docs/screenshots/16-work-screen-context.jpg" alt="Savant-Harness desktop app, Work area with the sidebar and the Context panel open" width="100%"></p>
+<p align="center"><sub>The Work screen with the sidebar collapsed (top) and open beside the Context panel (bottom), which shows the session, the model, the effort, the 4,194,304-token context limit, the Tokenizer and the Timenizer stopwatch.</sub></p>
 
 ## What we develop, and what we measured
 
@@ -283,12 +285,6 @@ The three Zenith agents can consult SubQ's Snap decision models on judgment ques
 The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 13 MB and currently targets Linux/WebKitGTK.
 
 <table>
-<tr>
-<td colspan="2"><img src="docs/screenshots/15-work-context-panel.jpg" alt="Work area with the Context panel: session, model, effort, context limit, methods of the active agent, Tokenizer and the Timenizer stopwatch"></td>
-</tr>
-<tr>
-<td colspan="2" align="center"><sub>The Context panel beside a Work session: session, model, effort and a 4,194,304-token context limit, the method notes of the active agent, a live Tokenizer and the Timenizer stopwatch.</sub></td>
-</tr>
 <tr>
 <td colspan="2"><img src="docs/screenshots/11-broadcast-four-panes.jpg" alt="Four chat panes with the same message sent to SUB-Q6.4-Stark, SUB-Q6.3-Stark, SUB-Q6.2-Stark and SUB-Q6.1-Stark at once; each answers from its own generation"></td>
 </tr>
