@@ -6,7 +6,7 @@ What to fix and build next, checked against the code on December 19, 2026. No da
 
 | # | Problem | Where | Done when |
 |---|---|---|---|
-| 1 | **A cut-off answer looks complete.** No client reads `finish_reason`, so `length` is treated as success. | `cli/src/api.rs`, `konsol-app/src-tauri/src/engine.rs` | The reply is marked "cut off" and a test covers it |
+| 1 | **Done: a cut-off answer is marked.** Both clients read `finish_reason` and add "[Cut off: the reply reached the length limit.]". | `cli/src/api.rs`, `konsol-app/src-tauri/src/engine.rs` | The reply is marked "cut off" and a test covers it |
 | 2 | **The desktop "mock" path can send a live request.** With no key in the keyring, `send_mock` still uses `SUBQ_SAVANT_API_KEY` or a key file, maps High to `high` instead of `max`, and blocks the window while it waits. | `src-tauri/src/main.rs`, `harness-core/src/subq.rs` | Mock never touches the network |
 | 3 | **The desktop response temp file is not private.** `engine.rs` writes the request body with `0600`, but the response file is created by `curl -o` with default permissions. | `konsol-app/src-tauri/src/engine.rs` | The response file is created with `0600` and deleted after the call |
 | 4 | **Short keys are displayed in full.** `masked_key` keeps the last three characters, so a key of three characters or fewer appears as-is. | `konsol-app/src-tauri/src/engine.rs` | Keys of any length are masked |
@@ -42,7 +42,7 @@ The 12 agents are claims until tested. [TEST-PLAN.md](../Savant%20Agents/TEST-PL
 
 ## Housekeeping
 
-- Choose a license.
+- Done: the repository uses the MIT license.
 - Retake screenshots that show the removed orchestrator.
 - `EN/` and `AI agents/` hold overlapping design documents, some written before the orchestrator was removed (now marked at the top). Merge them.
 - `konsol-app/src/lib/agents.ts` is not imported anywhere.

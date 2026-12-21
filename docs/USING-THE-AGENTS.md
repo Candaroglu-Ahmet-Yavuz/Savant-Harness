@@ -82,6 +82,6 @@ The three Zenith agents can consult a decision model (6.2 → `subq-snap-1.1`, 6
 
 - A model saying "it works" is not a test. Run the command.
 - Open the file and line it cites.
-- A very long answer may have been cut at the output limit; the harness does not flag this yet (see the [roadmap](ROADMAP.md)).
+- A reply cut at the output limit is marked "[Cut off: the reply reached the length limit.]" in `subq` and in the desktop app.
 - Do not let the agent that produced a result be the only one that checks it.
 - Never paste keys or other secrets into a conversation.

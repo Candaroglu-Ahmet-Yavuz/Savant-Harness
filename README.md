@@ -352,7 +352,7 @@ The `subq` command is a Rust binary of about 1.8 MB with a full-screen terminal 
 - Commands: `/connect`, `/status`, `/models`, `/use`, `/effort`, `/info`, `/usage`, `/do`, `/help`.
 - Replies appear as they are written, and the mouse wheel scrolls the conversation.
 - The three Zenith agents can consult Snap here too.
-- `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 16 model calls.
+- `/do <task>` lets SubQ Savant 1.4 work in the current folder with tools (`list_dir`, `read_file`, `write_file`, `run_command`). Reading is automatic; every write and every command is shown in full and waits for your `y`. Paths are confined to the folder, secret-looking files and dangerous commands are refused, commands run with a cleaned environment (no API keys or tokens), and a task stops after 60 model calls.
 - `subq models` lists the 12 Work agents (`--area chat` for the Chat profiles).
 
 ## Reading and saving a conversation
@@ -411,12 +411,12 @@ export SUBQ_API_KEY=...
 | `Savant Memory/` | Memory design material |
 | `docs/` | [How to use the agents](docs/USING-THE-AGENTS.md), [roadmap](docs/ROADMAP.md) and screenshots |
 | `docs/design/` | Early design documents: the SUB-Q ecosystem, Chat/Work and Code/CLI models, harness and memory architecture |
-| `packaging/` | Install scripts, including `install-user.sh` |
+| `konsol-app/packaging/` | Install scripts, including `install-user.sh` |
 
 ## Honest limits
 
 - The 24 profiles are harness profiles on one engine. They are not 24 trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
-- A reply cut off at the output limit is flagged by `subq`, not yet by the desktop app.
+- A reply cut off at the output limit is flagged by both `subq` and the desktop app.
 - Files and photos selected in the desktop app are not uploaded. They are shown locally only.
 - Persistent chat history across restarts is not implemented.
 - `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The check loop covers Python only; the Optimization Engine is planned.

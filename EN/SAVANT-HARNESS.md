@@ -5,7 +5,7 @@
 - **Brain / subconscious of the system:** SubQ Savant 1.4 (`Savant-AI`)
 - **Frontal lobes (forebrain) of the system:** AI Agents / AI models (each with its own style)
 - **Target use:** CODE and CLI AI models
-- **Automatic routing:** The system itself decides which AI model should handle each incoming task.
+- **Routing by the user:** you pick the agent for each message; the app and `subq` do not route automatically (the automatic orchestrator of the original design was removed).
 
 ---
 

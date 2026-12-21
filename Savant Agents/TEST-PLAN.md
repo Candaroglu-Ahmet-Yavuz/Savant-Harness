@@ -4,7 +4,7 @@ This file turns the "Acceptance gate" lines in the 12 identity files into one ex
 
 ## 0. Status
 
-No tests have been run yet. The correct label for all 12 models is **`not measured`**. This file defines the tests; results go into a separate `TEST-RESULTS.md` (not yet present).
+Four negative tests have run once (see the [README](README.md)); the golden tests and the rest have not run. Their label is **`not measured`**. This file defines the tests; results go into a separate `TEST-RESULTS.md` (not yet present).
 
 ## 1. Principles
 

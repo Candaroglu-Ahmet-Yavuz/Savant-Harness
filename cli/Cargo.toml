@@ -2,7 +2,7 @@
 name = "subq"
 version = "0.1.0"
 edition = "2021"
-description = "Savant-Harness command line interface (mock engine, no network)"
+description = "Savant-Harness command line interface for SubQ Savant 1.4"
 
 [dependencies]
 harness-core = { path = "../konsol-app/harness-core" }

@@ -74,7 +74,7 @@ Full tables, questions and conditions: [`benchmarks/`](../benchmarks/). Savant-H
 | Decisions under rules (our own set) | 10/10 | 10/10 |
 | MMLU-Pro, first and second run | 6/10 | 8/10 |
 | MMLU-Pro, after teaching (training score) | 7/10 | not repeated |
-| BIG-Bench Extra Hard | 6 of 6 answered correct, 4 not yet asked | 7/10 |
+| BIG-Bench Extra Hard | 10/10 (December 21, 2026, after the answers were recounted with the bracket rule; see the [README](../README.md)) | 10/10 |
 
 The other subsets are not finished on our side, so no comparison is made for them. Ten questions is very small: one question is 10%.
 

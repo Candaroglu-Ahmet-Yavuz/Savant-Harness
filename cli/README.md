@@ -78,7 +78,7 @@ output is not a TTY.
 - It cannot reach paths outside the folder.
 - Files that look secret and dangerous commands are rejected.
 - Commands execute in a cleaned environment, without API keys or tokens.
-- One task ends after 16 model calls.
+- One task ends after 60 model calls.
 
 ## Subcommands
 

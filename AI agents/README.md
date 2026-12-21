@@ -14,4 +14,4 @@ Design and reference documents for the Savant-Harness agents. Harness = teacher;
 
 One file per agent is in the sibling folder `Savant Agents`. Agent memory design is in `Savant Memory`.
 
-Key rules: only the three 6.4 agents orchestrate; each generation omits one persona by design; sub-agents run only when the orchestrator calls them (max 5 calls per message); a claim needs real evidence, not "it works".
+Design rules (the automatic orchestrator was removed from the app and `subq`): only the three 6.4 agents orchestrate; each generation omits one persona by design; sub-agents run only when the orchestrator calls them (max 5 calls per message); a claim needs real evidence, not "it works".
