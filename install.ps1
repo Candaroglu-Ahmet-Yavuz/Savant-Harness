@@ -1,6 +1,10 @@
-﻿# Savant-Harness installer for Windows (no admin rights required).
+# Savant-Harness installer for Windows (no admin rights required).
 #
-# Recommended (download, inspect, then run — do not blindly pipe an unpinned URL):
+# One line:
+#   irm https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.ps1 | iex
+# Keep this file plain ASCII without a byte order mark: a mark breaks the line above.
+#
+# To read it first, or to pin a version (download, inspect, then run):
 #   Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/<tag-or-commit>/install.ps1" -OutFile install.ps1 -UseBasicParsing
 #   Get-Content install.ps1
 #   .\install.ps1 -DryRun
