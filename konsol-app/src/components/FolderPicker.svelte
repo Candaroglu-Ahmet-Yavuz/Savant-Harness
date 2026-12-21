@@ -18,6 +18,17 @@
     }
   }
 
+  async function usePlace(place: string) {
+    error = "";
+    try {
+      consoleState.workFolder = await openFolder(place);
+      typed = "";
+      open = false;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   function close() {
     consoleState.workFolder = null;
     typed = "";
@@ -35,11 +46,16 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:value={typed} autofocus spellcheck="false" placeholder="~/Projects/my-app" aria-label="Folder path" onkeydown={(e) => e.key === "Escape" && (open = false)} />
       <div class="folder-row">
+        <button type="button" onclick={() => usePlace("~/Desktop")}>Desktop</button>
+        <button type="button" onclick={() => usePlace("~/Documents")}>Documents</button>
+        <button type="button" onclick={() => usePlace("~/Downloads")}>Downloads</button>
+      </div>
+      <div class="folder-row">
         <button type="submit">Open</button>
         {#if consoleState.workFolder}<button type="button" onclick={close}>Close folder</button>{/if}
       </div>
       {#if error}<p class="folder-error" role="alert">{error}</p>{/if}
-      <p>Work agents can read this folder, not change it. What they read is sent to SubQ.</p>
+      <p>Agents in Chat and Work can read this folder, not change it. Hidden files stay closed. What they read is sent to SubQ.</p>
     </form>
   {/if}
 </div>

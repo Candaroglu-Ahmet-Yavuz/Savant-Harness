@@ -588,7 +588,7 @@ function systemPromptFor(area: Area, modelId: string): string {
   } catch {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
-  const folder = area === "work" ? consoleState.workFolder : null;
+  const folder = consoleState.workFolder;
   const python = area === "work" && consoleState.workPython;
   return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder, python)}`;
 }
@@ -748,7 +748,7 @@ async function deliver(input: {
         writing.text = prefix + buffer;
       };
     };
-    const folder = area === "work" ? consoleState.workFolder : null;
+    const folder = consoleState.workFolder;
     const reads: string[] = [];
     const runs: string[] = [];
     const python = area === "work" && consoleState.workPython;

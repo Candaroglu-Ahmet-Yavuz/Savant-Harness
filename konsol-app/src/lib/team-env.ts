@@ -61,15 +61,16 @@ export function switchNote(current: string, others: string[]): string {
   return `AGENT SWITCH: the user changed the agent. You are now ${current}, not ${before}. Earlier replies in this conversation that use the name ${before} were written by another agent; they are context only. If you are asked who you are, answer ${current}.`;
 }
 
-/** What this chat can really do. Work can read a folder the user opened;
-    everywhere else the model has no tools and must say so. */
+/** What this chat can really do. Chat and Work can read a folder the user opened
+    (Desktop, Documents and Downloads are one click away); Python is Work only. Without
+    an open folder the model has no tools and must say so. */
 export function desktopRuntime(area: "chat" | "work", folder: string | null, python = false): string {
   const lines = ["Desktop app runtime:", "- You are running inside the Savant-Harness desktop app."];
   if (area === "work" && python) {
     lines.push("- The user switched Python on: you may run programs with run_python in an isolated sandbox. It cannot see files or the network.");
     if (!folder) return lines.join("\n");
   }
-  if (area === "work" && folder) {
+  if (folder) {
     lines.push(
       `- The user opened the folder ${folder}. You can list and read it with list_dir and read_file, using paths relative to it. Read before you answer questions about it.`,
       python
@@ -79,10 +80,8 @@ export function desktopRuntime(area: "chat" | "work", folder: string | null, pyt
     );
   } else {
     lines.push(
-      "- In this chat you have NO tools: you cannot run shell commands, call functions, or read folders and files on the computer.",
-      area === "work"
-        ? "- If the user asks about files, tell them to press the Folder button under the message box and open one; then you can read it."
-        : "- If the user asks about files, tell them that the Work tab can read a folder: open Work and press the Folder button under the message box.",
+      "- With no folder open you have NO tools: you cannot run shell commands, call functions, or read folders and files on the computer.",
+      "- If the user asks about files, tell them to press the Folder button under the message box and pick Desktop (or type a folder); then you can read it.",
       "- Never output tool-call JSON or any JSON such as {\"tool\": ..., \"args\": ...}. Always reply in plain natural language, in the user's language.",
     );
   }

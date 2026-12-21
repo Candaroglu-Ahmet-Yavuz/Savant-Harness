@@ -301,6 +301,7 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 
 - Chat and Work areas, with replies that appear as they are written.
 - Chat split into two, three or four panes, and **Broadcast** to send one message to all of them. Right-click a pane to split east, west, north or south, zoom it or close it.
+- **Folder** button in Chat and Work: pick Desktop, Documents or Downloads in one click, or type a folder under your home folder, and the agent can list and read it (read only, hidden files stay closed, and what it reads is sent to SubQ).
 - A message box that grows as you type, with pictures placed inside the text where you drop them.
 - Model picker grouped by family in Chat and by generation in Work, with **Low / High / Max** effort.
 - Snap decision questions for the Zenith agents in Work.

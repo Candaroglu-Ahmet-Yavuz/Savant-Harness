@@ -106,8 +106,8 @@ async fn send_chat_stream(
         Effort::Medium => "high",
         Effort::High => "max",
     };
-    // Files can be read from Work only, and only inside a folder that passes the check.
-    let folder = match folder.filter(|_| area == Area::Work) {
+    // Files can be read in Chat and Work, only inside a folder the user opened that passes the check.
+    let folder = match folder {
         Some(path) => Some(open_root(&path)?),
         None => None,
     };
