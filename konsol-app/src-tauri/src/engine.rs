@@ -68,6 +68,13 @@ const MAX_TOOL_ROUNDS: usize = 8;
 /// Python programs one answer may run.
 const MAX_PYTHON_CALLS: usize = 4;
 
+/// The user's answer when the model asks to run a program.
+pub enum Approval {
+    Allow,
+    /// Not allowed; the text is what the user wants the model to do instead (may be empty).
+    Deny(String),
+}
+
 /// Run one `run_python` call: what the model gets back and what the user sees.
 fn run_python_tool(call: &ToolCall, left: &mut usize) -> (String, String) {
     let args: serde_json::Value = serde_json::from_str(&call.args).unwrap_or_default();
@@ -549,6 +556,7 @@ pub fn send_chat_stream(
     max_tokens: u64,
     folder: Option<&std::path::Path>,
     python: bool,
+    approve: &mut dyn FnMut(&str) -> Approval,
     on_delta: &mut dyn FnMut(&str),
 ) -> Result<ChatReply, String> {
     let max_tokens = if max_tokens == 0 { MAX_TOKENS } else { max_tokens.min(MAX_TOKENS) };
@@ -618,9 +626,24 @@ pub fn send_chat_stream(
         }));
         for call in &calls {
             let output = if call.name == "run_python" {
-                let (output, shown) = run_python_tool(call, &mut python_left);
-                runs.push(shown);
-                output
+                let code = serde_json::from_str::<serde_json::Value>(&call.args).ok().and_then(|a| a["code"].as_str().map(String::from));
+                match code.as_deref().filter(|_| python_left > 0).map(|c| approve(c)) {
+                    Some(Approval::Deny(note)) => {
+                        let note = note.trim();
+                        let output = if note.is_empty() {
+                            "The user did not allow this program to run. Do not run it; continue without it or ask what they prefer.".to_string()
+                        } else {
+                            format!("The user did not allow this program to run. Their instruction instead: {note}")
+                        };
+                        runs.push(format!("{}\n\n--- not run: the user said no ---\n{note}", code.unwrap_or_default()));
+                        output
+                    }
+                    _ => {
+                        let (output, shown) = run_python_tool(call, &mut python_left);
+                        runs.push(shown);
+                        output
+                    }
+                }
             } else if let Some(root) = folder {
                 let (label, output) = run_read_tool(root, call);
                 files.push(label);
@@ -693,7 +716,7 @@ pub fn verify(effort_api: &str, system: &str, task: &str) -> Result<ChatReply, S
     let mut total = ChatUsage::default();
     let outcome = harness_core::verify::solve(task, 3, &mut |turns| {
         let messages: Vec<ChatMessage> = turns.iter().map(|(role, content)| ChatMessage { role: (*role).to_string(), content: content.clone() }).collect();
-        let reply = send_chat_stream(effort_api, system, &messages, 0, None, false, &mut |_| {})?;
+        let reply = send_chat_stream(effort_api, system, &messages, 0, None, false, &mut |_| Approval::Allow, &mut |_| {})?;
         total.prompt += reply.usage.prompt;
         total.completion += reply.usage.completion;
         total.cached += reply.usage.cached;
@@ -775,7 +798,7 @@ data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arg
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         std::fs::write(dir.join("notes/plan.txt"), "The code word is KEHRIBAR-42.").unwrap();
         let ask = [super::ChatMessage { role: "user".into(), content: "Look through the folder and tell me the code word written in it.".into() }];
-        let reply = super::send_chat_stream("low", "You can read the open folder with list_dir and read_file.", &ask, 0, Some(&dir), false, &mut |_| {}).unwrap();
+        let reply = super::send_chat_stream("low", "You can read the open folder with list_dir and read_file.", &ask, 0, Some(&dir), false, &mut |_| super::Approval::Allow, &mut |_| {}).unwrap();
         println!("files: {:?}\nanswer: {}", reply.files, reply.text);
         assert!(reply.files.iter().any(|f| f.contains("plan.txt")), "{:?}", reply.files);
         assert!(reply.text.contains("KEHRIBAR-42"), "{}", reply.text);

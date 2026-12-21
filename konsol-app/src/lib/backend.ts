@@ -65,6 +65,45 @@ export async function saveDownload(dir: string, name: string, content: string): 
   return await invoke<string>("save_download", { dir, name, content });
 }
 
+/** The user's answer to "may this program run?". */
+export async function answerPermission(id: number, allow: boolean, note: string): Promise<boolean> {
+  try {
+    return await invoke<boolean>("answer_permission", { id, allow, note });
+  } catch {
+    return false;
+  }
+}
+
+/** Embedded page in the side panel: show it in this rectangle, hide it, remove it, or go back/forward/reload. */
+export async function browserShow(url: string, x: number, y: number, w: number, h: number): Promise<void> {
+  await invoke("browser_show", { url, x, y, w, h });
+}
+export async function browserHide(): Promise<void> {
+  await invoke("browser_hide");
+}
+export async function browserClose(): Promise<void> {
+  await invoke("browser_close");
+}
+export async function browserNav(action: "back" | "forward" | "reload"): Promise<void> {
+  await invoke("browser_nav", { action });
+}
+
+export interface ViewResult {
+  kind: "file" | "dir" | "image";
+  path: string;
+  text: string;
+}
+
+/** Open a file's text or a folder's list for the side panel. */
+export async function viewPath(path: string): Promise<ViewResult> {
+  return await invoke<ViewResult>("view_path", { path });
+}
+
+/** Open a web address in the system browser. */
+export async function openUrl(url: string): Promise<void> {
+  await invoke("open_url", { url });
+}
+
 export async function readHistoryFile(): Promise<string> {
   try {
     return await invoke<string>("read_history");

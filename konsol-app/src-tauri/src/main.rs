@@ -10,8 +10,192 @@ use harness_core::{router, runner, MockRequest};
 /// Old conversations imported by the user (a local JSON file); empty when there is none.
 #[tauri::command]
 fn read_history() -> String {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let home = home_dir().unwrap_or_default();
     std::fs::read_to_string(home.join(".local/share/savant-harness/history.json")).unwrap_or_default()
+}
+
+#[derive(serde::Serialize)]
+struct ViewResult {
+    kind: String,
+    path: String,
+    text: String,
+}
+
+/// Open a file (its text) or a folder (its list) for the side panel. Same rules as the
+/// folder the model may read: inside the home folder, no hidden or secret-looking files.
+#[tauri::command]
+fn view_path(path: String) -> Result<ViewResult, String> {
+    let home = home_dir().ok_or("The home folder is unknown.")?;
+    let typed = path.trim();
+    let full = match typed.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if typed == "~" => home.clone(),
+        None => std::path::PathBuf::from(typed),
+    };
+    if !full.is_absolute() {
+        return Err("Write the full path, for example ~/Documents/notes.md".into());
+    }
+    if full.is_dir() {
+        let root = open_root(&full.display().to_string())?;
+        let text = harness_core::files::list_shown(&root, ".")?;
+        return Ok(ViewResult { kind: "dir".into(), path: root.display().to_string(), text });
+    }
+    let name = full.file_name().and_then(|n| n.to_str()).ok_or("That is not a file.")?.to_string();
+    let parent = full.parent().ok_or("That is not a file.")?;
+    let root = open_root(&parent.display().to_string())?;
+    let lower = name.to_ascii_lowercase();
+    let mime = [(".png", "image/png"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".gif", "image/gif"), (".webp", "image/webp")]
+        .iter()
+        .find(|(ext, _)| lower.ends_with(ext))
+        .map(|(_, mime)| *mime);
+    if let Some(mime) = mime {
+        // A picture: shown in the panel as it is. Same rules as text files: no hidden or secret-looking names.
+        if name.starts_with('.') {
+            return Err("hidden files are not opened".into());
+        }
+        let resolved = harness_core::files::confine(&root, &name, true)?;
+        let size = std::fs::metadata(&resolved).map_err(|e| e.to_string())?.len();
+        if size > 8 * 1024 * 1024 {
+            return Err("The picture is larger than 8 MB.".into());
+        }
+        let bytes = std::fs::read(&resolved).map_err(|e| e.to_string())?;
+        return Ok(ViewResult { kind: "image".into(), path: root.join(&name).display().to_string(), text: format!("data:{mime};base64,{}", base64(&bytes)) });
+    }
+    let text = harness_core::files::read_shown(&root, &name, 1)?;
+    Ok(ViewResult { kind: "file".into(), path: root.join(&name).display().to_string(), text })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len() / 3 * 4 + 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// Open a web address in the system browser (http and https only).
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains(char::is_whitespace) {
+        return Err("Only http and https addresses can be opened.".into());
+    }
+    // The same on Linux, macOS and Windows: ask the system to open the address.
+    #[cfg(target_os = "linux")]
+    let mut cmd = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    cmd.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------ embedded browser
+// A second web view, placed inside the side panel. It has no access to the app's commands.
+
+const BROWSER: &str = "browser";
+static BROWSER_URL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Show the page at `url` in the rectangle (x, y, w, h) of the main window; create the view the first time.
+#[tauri::command]
+fn browser_show(app: tauri::AppHandle, url: String, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
+    use tauri::Manager;
+    let parsed: tauri::Url = url.trim().parse().map_err(|_| "That is not a web address.".to_string())?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err("Only http and https pages can be opened.".into());
+    }
+    let position = tauri::LogicalPosition::new(x.max(0.0), y.max(0.0));
+    let size = tauri::LogicalSize::new(w.max(1.0), h.max(1.0));
+    if let Some(view) = app.get_webview(BROWSER) {
+        view.set_position(position).map_err(|e| e.to_string())?;
+        view.set_size(size).map_err(|e| e.to_string())?;
+        view.show().map_err(|e| e.to_string())?;
+        let mut last = BROWSER_URL.lock().unwrap();
+        if *last != parsed.as_str() {
+            *last = parsed.to_string();
+            view.navigate(parsed).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let window = app.get_window("main").ok_or("The main window was not found.")?;
+    *BROWSER_URL.lock().unwrap() = parsed.to_string();
+    let handle = app.clone();
+    let builder = tauri::webview::WebviewBuilder::new(BROWSER, tauri::WebviewUrl::External(parsed)).on_navigation(move |next| {
+        use tauri::Emitter;
+        if next.scheme() == "about" {
+            return true;
+        }
+        if next.scheme() == "https" || next.scheme() == "http" {
+            *BROWSER_URL.lock().unwrap() = next.to_string();
+            let _ = handle.emit("browser-url", next.to_string());
+            true
+        } else {
+            false
+        }
+    });
+    window.add_child(builder, position, size).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Park the view: hidden, tiny and far off-screen. Closing a child view does not free it on
+/// Linux (every new page then used another 100 to 700 MB), so the one view is reused.
+fn park(view: &tauri::Webview) {
+    let _ = view.set_position(tauri::LogicalPosition::new(-20000.0, -20000.0));
+    let _ = view.set_size(tauri::LogicalSize::new(1.0, 1.0));
+    let _ = view.hide();
+}
+
+/// Hide the page (the side panel is closed or another tab is open).
+#[tauri::command]
+fn browser_hide(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(view) = app.get_webview(BROWSER) {
+        park(&view);
+    }
+}
+
+/// Empty the page (the side panel is closed): it goes back to a blank page so its memory is
+/// given back, and the view is parked for the next time.
+#[tauri::command]
+fn browser_close(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(view) = app.get_webview(BROWSER) {
+        // Stop whatever is playing and go to a blank page, by two routes in case one is ignored.
+        let _ = view.eval("try { window.stop(); document.querySelectorAll('video,audio').forEach(function (m) { m.pause(); }); } catch (e) {} window.location.replace('about:blank');");
+        if let Ok(blank) = "about:blank".parse::<tauri::Url>() {
+            let _ = view.navigate(blank);
+        }
+        park(&view);
+    }
+    BROWSER_URL.lock().unwrap().clear();
+}
+
+/// Back, forward or reload for the embedded page.
+#[tauri::command]
+fn browser_nav(app: tauri::AppHandle, action: String) {
+    use tauri::Manager;
+    if let Some(view) = app.get_webview(BROWSER) {
+        let script = match action.as_str() {
+            "back" => "history.back()",
+            "forward" => "history.forward()",
+            _ => "location.reload()",
+        };
+        let _ = view.eval(script);
+    }
+}
+
+/// The user's home folder on Linux, macOS and Windows.
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
 }
 
 /// Write a text file into a folder the user chose (inside the home folder) under a safe,
@@ -20,7 +204,7 @@ fn read_history() -> String {
 fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
     let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_').collect();
     let safe = if safe.is_empty() || safe.starts_with('.') { "download.txt".to_string() } else { safe };
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).ok_or("No home folder")?;
+    let home = home_dir().ok_or("No home folder")?;
     let wanted = match dir.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None if dir == "~" => home.clone(),
@@ -135,6 +319,7 @@ async fn send_chat_stream(
     folder: Option<String>,
     python: Option<bool>,
     on_delta: tauri::ipc::Channel<String>,
+    app: tauri::AppHandle,
 ) -> Result<engine::ChatReply, String> {
     if !catalog::profiles(area).iter().any(|profile| profile.id == model) {
         return Err(format!("Unknown model for this area: {model}"));
@@ -153,12 +338,41 @@ async fn send_chat_stream(
     // Python runs for Work only, and only when the user switched it on.
     let python = python.unwrap_or(false) && area == Area::Work;
     tauri::async_runtime::spawn_blocking(move || {
-        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), python, &mut |piece| {
+        engine::send_chat_stream(effort_api, &system, &messages, max_tokens, folder.as_deref(), python, &mut |code| ask_permission(&app, code), &mut |piece| {
             let _ = on_delta.send(piece.to_string());
         })
     })
     .await
     .map_err(|_| "The engine request was interrupted.".to_string())?
+}
+
+/// Programs waiting for the user's yes or no: request number -> where the answer goes.
+static PENDING: std::sync::Mutex<Option<std::collections::HashMap<u64, std::sync::mpsc::Sender<engine::Approval>>>> = std::sync::Mutex::new(None);
+static NEXT_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Show the program to the user and wait for the answer (no time limit beyond a day).
+fn ask_permission(app: &tauri::AppHandle, code: &str) -> engine::Approval {
+    use tauri::Emitter;
+    let id = NEXT_REQUEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (tx, rx) = std::sync::mpsc::channel();
+    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(id, tx);
+    if app.emit("permission-request", serde_json::json!({ "id": id, "code": code })).is_err() {
+        PENDING.lock().unwrap().get_or_insert_with(Default::default).remove(&id);
+        return engine::Approval::Deny("The program could not be shown to the user.".into());
+    }
+    let answer = rx.recv_timeout(std::time::Duration::from_secs(86_400));
+    PENDING.lock().unwrap().get_or_insert_with(Default::default).remove(&id);
+    answer.unwrap_or_else(|_| engine::Approval::Deny("The user did not answer.".into()))
+}
+
+/// The user's answer to a permission request.
+#[tauri::command]
+fn answer_permission(id: u64, allow: bool, note: String) -> bool {
+    let sender = PENDING.lock().unwrap().get_or_insert_with(Default::default).get(&id).cloned();
+    match sender {
+        Some(tx) => tx.send(if allow { engine::Approval::Allow } else { engine::Approval::Deny(note) }).is_ok(),
+        None => false,
+    }
 }
 
 /// A Work agent gets the notes of the system map that fit the latest message.
@@ -227,6 +441,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             read_history,
+            view_path,
+            browser_show,
+            browser_hide,
+            browser_close,
+            browser_nav,
+            open_url,
+            answer_permission,
             save_download,
             list_profiles,
             send_mock,

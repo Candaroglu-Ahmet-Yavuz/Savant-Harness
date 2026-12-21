@@ -24,7 +24,8 @@
   let menu: { kind: Kind; id: string } | null = $state(null);
   let editing: { kind: Kind; id: string; value: string } | null = $state(null);
   let confirmDel: { kind: Kind; id: string } | null = $state(null);
-  const go = (v: "automations" | "subagents") => (consoleState.view = consoleState.view === v ? "console" : v);
+  const projectChats = (id: string) => consoleState.threads.filter((t) => t.projectId === id && (t.messages.length > 0 || !t.paneOnly)).length;
+  const go = (v: "automations" | "subagents" | "notebook") => (consoleState.view = consoleState.view === v ? "console" : v);
 
   function toggleMenu(e: MouseEvent, kind: Kind, id: string) {
     e.stopPropagation();
@@ -86,7 +87,7 @@
   }
 
   // The order of the sidebar blocks, changed by dragging and remembered.
-  const BLOCKS = ["projects", "dashboard", "calendar", "automations", "subagents", "recents"] as const;
+  const BLOCKS = ["projects", "dashboard", "notebook", "calendar", "automations", "subagents", "recents"] as const;
   type Block = (typeof BLOCKS)[number];
   const ORDER_KEY = "savant-harness-side-order";
 
@@ -94,7 +95,14 @@
     try {
       const saved = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "[]") as Block[];
       const known = saved.filter((b) => BLOCKS.includes(b));
-      return [...known, ...BLOCKS.filter((b) => !known.includes(b))];
+      const missing = BLOCKS.filter((b) => !known.includes(b));
+      // A new block is placed where the list above puts it (Notebook goes right under Dashboard).
+      for (const b of missing) {
+        const after = BLOCKS[BLOCKS.indexOf(b) - 1];
+        const at = known.indexOf(after);
+        if (at >= 0) known.splice(at + 1, 0, b); else known.push(b);
+      }
+      return known;
     } catch {
       return [...BLOCKS];
     }
@@ -215,7 +223,8 @@
                 ondblclick={() => startRename("project", project.id, project.name)}
                 title={project.name}
               >
-                <span class="ico" aria-hidden="true">▸</span><span class="lbl proj-lbl">{project.name}</span>
+                <span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg></span><span class="lbl proj-lbl">{project.name}</span>
+                {#if projectChats(project.id) > 0}<span class="proj-count" title="Chats in this project">{projectChats(project.id)}</span>{/if}
               </button>
               <button type="button" class="row-more" aria-label="Project options" onclick={(e) => toggleMenu(e, "project", project.id)}>⋯</button>
             {/if}
@@ -233,6 +242,9 @@
 
   <button type="button" class="side-link dash-link" class:on={consoleState.view === "dashboard"} onclick={openDashboardWindow} title="Dashboard" data-drag {...block("dashboard")}>
     <span class="ico" aria-hidden="true">▦</span><span class="lbl">Dashboard</span>
+  </button>
+  <button type="button" class="side-link" class:on={consoleState.view === "notebook"} onclick={() => go("notebook")} title="Notebook" data-drag {...block("notebook")}>
+    <span class="ico" aria-hidden="true">✎</span><span class="lbl">Notebook</span>
   </button>
   <button type="button" class="side-link" class:on={consoleState.view === "calendar"} onclick={openCalendarWindow} title="Calendar" data-drag {...block("calendar")}>
     <span class="ico" aria-hidden="true">▤</span><span class="lbl">Calendar</span>

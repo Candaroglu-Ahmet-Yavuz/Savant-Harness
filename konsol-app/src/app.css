@@ -21,10 +21,10 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #ffffff; --bg-subtle: #f6f6f6; --surface: #ffffff;
-  --surface-hover: #f2f2f2; --surface-active: #ebebeb;
-  --border: #e5e5e5; --border-strong: #b3b3b3;
-  --text: #171717; --text-secondary: #404040; --muted: #6b6b6b;
+  --bg: #e3e5ea; --bg-subtle: #d3d6dd; --surface: #eceef2;
+  --surface-hover: #e0e2e8; --surface-active: #d6d9e0;
+  --border: #bfc3cc; --border-strong: #8d929d;
+  --text: #171717; --text-secondary: #2f3340; --muted: #565b67;
   --accent: #171717; --accent-hover: #000000; --accent-soft: rgba(0,0,0,0.05); --accent-fg: #ffffff;
   --focus: #404040;
   --ok: #1f7a3a; --ok-soft: rgba(31,122,58,0.08);
@@ -38,7 +38,7 @@
   --diff-add-bg: rgba(31,122,58,0.08); --diff-add-text: #1f7a3a;
   --diff-del-bg: rgba(180,35,24,0.08); --diff-del-text: #b42318;
   --shadow: 0 6px 22px rgba(0,0,0,0.08); --backdrop: rgba(0,0,0,0.35);
-  --composer-glass: rgba(255,255,255,0.88);
+  --composer-glass: rgba(236,238,242,0.88);
   color-scheme: light;
 }
 
@@ -182,6 +182,7 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
 }
 .sidebar-empty { font-size: 12px; color: var(--muted); padding: 4px 2px; }
 .thread-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.thread-list > * { flex: none; }
 .thread-item {
   width: 100%;
   display: flex;
@@ -1458,3 +1459,20 @@ dialog::backdrop { background: var(--backdrop); }
 .methods textarea { font-family: ui-monospace, monospace; font-size: 11px; resize: vertical; }
 .methods-actions { display: flex; gap: 6px; margin-top: 6px; }
 .methods-note { font-size: 12px; opacity: 0.75; }
+
+/* One frame: the top bar, the tab strip and the sidebar share a single surface with no line between them. */
+.topbar { border-bottom: 0; background: var(--bg-subtle); }
+.sidebar { border-right: 0; background: var(--bg-subtle); }
+
+/* Light theme: the wallpaper is dimmed so the work area is easier on the eyes. */
+:root[data-theme="light"] .workspace { background-color: #bcc0cb; background-blend-mode: multiply; }
+
+/* The tabs sit in the top bar and use its full height. */
+.topbar-left { align-self: stretch; }
+
+/* Projects in the sidebar: folder icon, rounded rows, a purple edge on the open one and a chat count. */
+.sidebar-project-list { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px; }
+.proj-link { display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 6px 8px; width: 100%; }
+.proj-link .ico { display: inline-flex; opacity: .8; }
+.proj-link.on { background: rgba(139, 92, 246, .18); box-shadow: inset 2px 0 0 #8b5cf6; }
+.proj-count { margin-left: auto; margin-right: 22px; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; flex: none; }

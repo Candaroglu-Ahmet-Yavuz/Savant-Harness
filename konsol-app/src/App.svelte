@@ -5,6 +5,10 @@
   import Sidebar from "./components/Sidebar.svelte";
   import Splash from "./components/Splash.svelte";
   import Dashboard from "./components/Dashboard.svelte";
+  import PermissionCard from "./components/PermissionCard.svelte";
+  import ToolsPanel from "./components/ToolsPanel.svelte";
+  import NotebookPage from "./components/NotebookPage.svelte";
+  import { startScheduler } from "./lib/automations.svelte";
   import Welcome from "./components/Welcome.svelte";
   import DashboardPage from "./components/DashboardPage.svelte";
   import CalendarPage from "./components/CalendarPage.svelte";
@@ -26,6 +30,7 @@
 
   onMount(() => {
     void initConsole();
+    startScheduler();
     void readHistoryFile().then((raw) => addHistoryThreads(raw));
 
     const onKeydown = async (event: KeyboardEvent) => {
@@ -87,6 +92,8 @@
     <div class="inapp"><ProjectsPage /></div>
   {:else if consoleState.view === "automations"}
     <div class="inapp"><AutomationsPage /></div>
+  {:else if consoleState.view === "notebook"}
+    <div class="inapp"><NotebookPage /></div>
   {:else if consoleState.view === "subagents"}
     <div class="inapp"><SubagentsPage /></div>
   {:else if split}
@@ -103,3 +110,5 @@
 <Welcome />
 <Splash />
 <Dashboard />
+<PermissionCard />
+<ToolsPanel />

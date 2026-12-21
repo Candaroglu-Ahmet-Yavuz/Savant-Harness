@@ -5,8 +5,9 @@
   import { openContextMenu } from "../lib/context-menu.svelte";
   import Composer from "./Composer.svelte";
   import MessageBody from "./MessageBody.svelte";
+  import MessageActions from "./MessageActions.svelte";
   import ModelMenu from "./ModelMenu.svelte";
-  import { busyThreads, consoleState, estimateCostUsd, formatUsd } from "../lib/store.svelte";
+  import { busyThreads, consoleState, estimateCostUsd, formatUsd, regenerateLast } from "../lib/store.svelte";
 
   let { id }: { id: number } = $props();
 
@@ -126,6 +127,9 @@
             <span class="mono">{effortLabel(msg.effort)}</span>
           </div>
           <MessageBody text={msg.text} attachments={msg.attachments} />
+          {#if msg.sender === "user"}
+            <MessageActions role="user" text={msg.text} />
+          {/if}
           {#if msg.sender !== "user" && !msg.error && !msg.streaming}
             {#if msg.runs?.length}
               <details class="message-runs">
@@ -133,6 +137,7 @@
                 {#each msg.runs as run}<pre>{run}</pre>{/each}
               </details>
             {/if}
+            <MessageActions role="assistant" text={msg.text} canRegenerate={!busy && !thread?.id.startsWith("old-") && msg.id === messages.at(-1)?.id} onregenerate={() => thread && void regenerateLast(thread.id)} />
             <div class="message-metrics">
               {(msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0)} tok · {((msg.ms ?? 0) / 1000).toFixed(2)} s · {formatUsd(estimateCostUsd(msg.tokIn ?? 0, msg.tokCacheRead ?? 0, msg.tokOut ?? 0, msg.tokReason ?? 0))}
             </div>

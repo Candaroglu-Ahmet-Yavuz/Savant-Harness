@@ -1,9 +1,10 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { hasTauriRuntime } from "../lib/backend";
-  import { consoleState, setArea } from "../lib/store.svelte";
+  import { consoleState, setArea, startNewChat } from "../lib/store.svelte";
   import { applyPaneLayout, paneState } from "../lib/panes.svelte";
   import LayoutMenu from "./LayoutMenu.svelte";
+  import TabBar from "./TabBar.svelte";
 
   let menu: "broadcast" | "layout" | null = $state(null);
 
@@ -65,6 +66,10 @@
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4"/></svg>
       <input type="search" placeholder="Search chats" autocomplete="off" aria-label="Search chats" bind:value={consoleState.historySearchQuery} />
     </label>
+    <button type="button" class="tb-btn tb-newtab" title="New tab" aria-label="New tab" onclick={() => startNewChat()}>
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
+    <TabBar />
   </div>
 
   <div class="topbar-center" data-tauri-drag-region>

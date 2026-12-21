@@ -13,6 +13,7 @@ import { loadAgentCatalog } from "./agents-data";
 import { TEAM_ENVIRONMENT, desktopRuntime, switchNote } from "./team-env";
 import WORK_DISCIPLINE from "../../shared/work-discipline.md?raw";
 import { describeInline, stripInline } from "./inline";
+import { notesForModel } from "./notes.svelte";
 import { SNAP_FOR, answerWithSnap, snapGuide } from "./snap";
 import {
   EFFORT_API_MAP,
@@ -401,7 +402,7 @@ export const consoleState = $state({
   engineMasked: null as string | null,
   sending: false,
   dashboardOpen: false,
-  view: "console" as "console" | "dashboard" | "calendar" | "projects" | "automations" | "subagents",
+  view: "console" as "console" | "dashboard" | "calendar" | "projects" | "automations" | "subagents" | "notebook",
   projects: readSavedProjects() as Project[],
   activeProjectId: null as string | null,
   usageVersion: 0,
@@ -720,6 +721,39 @@ export async function submitMessage(
   }
 }
 
+/** Ask the last question again: the last reply is dropped and its question is sent once more. */
+export async function regenerateLast(threadId: string): Promise<void> {
+  const thread = consoleState.threads.find((t) => t.id === threadId);
+  if (!thread || busyThreads[thread.id] || thread.id.startsWith("old-")) return;
+  const msgs = thread.messages;
+  let reply = msgs.length - 1;
+  while (reply >= 0 && msgs[reply].sender === "user") reply--;
+  if (reply < 0) return;
+  let ask = reply - 1;
+  while (ask >= 0 && msgs[ask].sender !== "user") ask--;
+  if (ask < 0) return;
+  const { text, attachments } = msgs[ask];
+  const { area, model, effort } = msgs[reply];
+  msgs.splice(ask);
+  busyThreads[thread.id] = true;
+  try {
+    await deliver({ area, thread, modelId: model, effort, text, attachments, fromPane: Boolean(thread.paneOnly) });
+  } finally {
+    busyThreads[thread.id] = false;
+  }
+}
+
+/** Put the last question back in the message box to edit it; that question and its reply are removed. */
+export function editLastUser(threadId: string): void {
+  const thread = consoleState.threads.find((t) => t.id === threadId);
+  if (!thread || busyThreads[thread.id] || thread.id.startsWith("old-")) return;
+  let i = thread.messages.length - 1;
+  while (i >= 0 && thread.messages[i].sender !== "user") i--;
+  if (i < 0) return;
+  consoleState.drafts[thread.area] = thread.messages[i].text;
+  thread.messages.splice(i);
+}
+
 /** One Dashboard / Calendar / Projects record for the reply just added to `thread`. */
 function recordUsage(thread: ConversationThread, area: Area, last: MessageEntry): void {
   const prevAt = thread.messages.length >= 3 ? thread.messages[thread.messages.length - 3].at ?? 0 : 0;
@@ -828,9 +862,9 @@ async function deliver(input: {
     try {
       // A Work Zenith may consult its Snap decision model.
       const snap = area === "work" ? SNAP_FOR[modelId] : undefined;
-      const system = snap
-        ? `${systemPromptFor(area, modelId)}\n\n${snapGuide(snap)}`
-        : systemPromptFor(area, modelId);
+      const projectNotes = notesForModel(thread.projectId, modelId);
+      const base = projectNotes ? `${systemPromptFor(area, modelId)}\n\n${projectNotes}` : systemPromptFor(area, modelId);
+      const system = snap ? `${base}\n\n${snapGuide(snap)}` : base;
       const check = area === "work" && consoleState.workCheck;
       let live = check
         ? await verifyTask(modelId, effort, system, liveMessages[liveMessages.length - 1].content)

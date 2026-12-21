@@ -7,7 +7,6 @@
     estimateTokens,
     formatUsd,
     hasPricing,
-    openThread,
     pricingState, activeEffort } from "../lib/store.svelte";
   import { effortLabel } from "../lib/catalog";
   import MethodsEditor from "./MethodsEditor.svelte";
@@ -175,17 +174,6 @@
       </ol>
     {/if}
 
-    <h3 class="ctx-h">Sessions</h3>
-    <ul class="ctx-sessions">
-      {#each consoleState.threads as s (s.id)}
-        <li>
-          <button type="button" class:active={s.id === thread.id} onclick={() => openThread(s.id)}>
-            <b>{s.title}</b>
-            <span>{s.area === "work" ? "Work" : "Chat"} · {s.messages.length} {s.messages.length === 1 ? "message" : "messages"} · {tm(s.updatedAt)}</span>
-          </button>
-        </li>
-      {/each}
-    </ul>
     <p class="ctx-note">Token counts are estimates (~4 chars = 1 token); exact API counts will appear once the engine is connected.</p>
   </div>
 </aside>

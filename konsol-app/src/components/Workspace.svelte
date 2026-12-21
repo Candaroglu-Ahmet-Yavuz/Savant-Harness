@@ -4,6 +4,8 @@
   import Greeting from "./Greeting.svelte";
   import InlineEditor from "./InlineEditor.svelte";
   import MessageBody from "./MessageBody.svelte";
+  import MessageActions from "./MessageActions.svelte";
+  import { tools } from "../lib/tools.svelte";
   import ModelMenu from "./ModelMenu.svelte";
   import { openContextMenu } from "../lib/context-menu.svelte";
   import { stripInline } from "../lib/inline";
@@ -21,9 +23,11 @@
     activeThread,
     busyThreads,
     consoleState,
+    editLastUser,
     estimateCostUsd,
     formatUsd,
     hasPricing,
+    regenerateLast,
     pricingState,
     selectProfile,
     setEffort,
@@ -41,6 +45,8 @@
   const effort = $derived(activeEffort());
   const thread = $derived(activeThread());
   const messages = $derived(thread.messages);
+  const lastUserId = $derived([...messages].reverse().find((m) => m.sender === "user")?.id);
+  const canResend = $derived(!thread.id.startsWith("old-") && !busyThreads[thread.id]);
 
   // --- Usage metrics (estimates; tokens are approximate) ---
   const nf = new Intl.NumberFormat("en-US");
@@ -273,6 +279,7 @@
     <button type="button" class="ctx-toggle" class:on={consoleState.traceOpen} aria-pressed={consoleState.traceOpen} aria-label="Context panel" title="Context panel" onclick={() => (consoleState.traceOpen = !consoleState.traceOpen)}>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 2.5v11" stroke="currentColor" stroke-width="1.3"/></svg>
     </button>
+    <button type="button" class="ctx-toggle" class:on={tools.open} aria-pressed={tools.open} aria-label="Open file and browser panel" title="Open file and browser" onclick={() => (tools.open = !tools.open)}>+</button>
   </div>
   <div bind:this={logEl} class="conversation" role="log" aria-label="Messages" aria-live="polite">
     {#if messages.length === 0}
@@ -289,6 +296,9 @@
               <span class="mono">{effortLabel(msg.effort)}</span>
             </div>
             <MessageBody text={msg.text} attachments={msg.attachments} />
+            {#if msg.sender === "user"}
+              <MessageActions role="user" text={msg.text} canEdit={canResend && msg.id === lastUserId} onedit={() => editLastUser(thread.id)} />
+            {/if}
             {#if msg.sender !== "user" && !msg.error && !msg.streaming}
               {#if msg.files?.length}
                 <div class="message-files">{msg.files.join(" · ")}</div>
@@ -299,6 +309,7 @@
                   {#each msg.runs as run}<pre>{run}</pre>{/each}
                 </details>
               {/if}
+              <MessageActions role="assistant" text={msg.text} canRegenerate={canResend && msg.id === messages.at(-1)?.id} onregenerate={() => void regenerateLast(thread.id)} />
               <div class="message-metrics">
                 {#if !consoleState.engineConnected}≈ {/if}in {fmtTok(msg.tokIn ?? 0)} · cache {fmtTok(msg.tokCacheRead ?? 0)} · out {fmtTok(msg.tokOut ?? 0)} · reasoning {fmtTok(msg.tokReason ?? 0)} · total {fmtTok((msg.tokIn ?? 0) + (msg.tokOut ?? 0) + (msg.tokReason ?? 0))} tok · {fmtSecs(msg.ms ?? 0)} · {formatUsd(msgCost(msg))}
               </div>
