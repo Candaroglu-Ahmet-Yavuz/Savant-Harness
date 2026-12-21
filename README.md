@@ -1,10 +1,22 @@
-# Savant-Harness
+# Savant-Harness: a 4M-token long-context agent workspace for SubQ Savant 1.4
 
-**Contextmaxxing on SubQ Savant 1.4:** a desktop app (Tauri) and a Rust CLI (`subq`) that wrap one 4M-token engine with specialist profiles, a coach, routed method notes and a sandboxed code-check loop. `#BuiltWithSavant`
+**Contextmaxxing on SubQ Savant 1.4:** a desktop app (Tauri) and a Rust CLI (`subq`) that wrap one 4M-token engine with twelve specialist agents, a coach, routed method notes and a sandboxed code-check loop. `#BuiltWithSavant` `#contest`
+
+> Keywords: SubQ Savant 1.4, 4M-token context window, long-context AI agents, agent harness, multi-agent profiles, Tauri desktop app, Rust CLI, contextmaxxing.
 
 <p align="center"><img src="docs/screenshots/14-work-screen.jpg" alt="Savant-Harness desktop app, Work area: one prompt box with the model picker, effort, Folder, Python and Check" width="100%"></p>
 <p align="center"><img src="docs/screenshots/16-work-screen-context.jpg" alt="Savant-Harness desktop app, Work area with the sidebar and the Context panel open" width="100%"></p>
 <p align="center"><sub>The Work screen with the sidebar collapsed (top) and open beside the Context panel (bottom), which shows the session, the model, the effort, the 4,194,304-token context limit, the Tokenizer and the Timenizer stopwatch.</sub></p>
+
+## Why this entry fits the judging criteria
+
+| Criterion | Evidence in this repository |
+|---|---|
+| **Use of long context** | The harness is built around the 4M-token window. The engine alone found ten hidden facts at every one of five sizes up to 3,175,496 tokens (10/10; [`benchmarks/long_context.py`](benchmarks/long_context.py)). The app and `subq` show the live context limit (4,194,304) and the real token count of every reply. Agents read a whole opened folder in one session. Our SubQ account read **7.3B tokens in 30 days** ([usage](#73b-tokens-in-30-days)). |
+| **Technical execution** | A Tauri 2 and Svelte 5 desktop app (about 13 MB) and a Rust CLI (about 1.8 MB). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 31, CLI 64, app 8). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
+| **Usefulness** | Twelve Work agents with different jobs (a skeptic, a decision maker, a researcher, a structure mapper) plus twelve Chat profiles. A Folder button lets an agent read your project, Desktop or Documents (read only). Four-pane broadcast chat to compare agents on one question. Per-reply token, latency and cost line. |
+| **Originality** | One engine, many minds: each agent is an identity, method files and thinking cards that the harness attaches only when a message needs them, and each change is checked against a published results table ([measured results](#what-we-develop-and-what-we-measured)). |
+
 
 ## What we develop, and what we measured
 
@@ -87,12 +99,12 @@ Inside the harness it works on whole bodies of evidence at once: document sets, 
 
 Each of the 12 agents gives it a different way of working, from opening an investigation to deciding, synthesizing and auditing.
 
-## 7.1B tokens in 30 days
+## 7.3B tokens in 30 days
 
-<p align="center"><img src="docs/screenshots/09-usage-7.1b.jpg" alt="Usage panel for the SubQ account over the last 30 days: 7.1B tokens, 9.4K requests and $0.00 spend" width="100%"></p>
-<p align="center"><sub>The usage panel: 7.1B tokens, 9.4K requests, $0.00 spend over 30 days.</sub></p>
+<p align="center"><img src="docs/screenshots/09-usage-7.3b.jpg" alt="SubQ console usage panel for the last 30 days: 7.3B tokens, 11.9K requests, $0.00 total spend" width="100%"></p>
+<p align="center"><sub>The SubQ console on December 21, 2026: 7.3B tokens, 11.9K requests and $0.00 spend over 30 days.</sub></p>
 
-On December 19, 2026, our SubQ console showed **7.1B tokens** across **9.4K requests** and **$0.00 spend** for the last 30 days: about 755K tokens per request. Spend is zero because SubQ currently offers Savant and Snap free of charge, not because this work would normally cost nothing. Whole document sets and code trees are read in one context instead of small retrieved fragments, several Savant agents work in parallel on the same material, and they re-read it across review rounds. One document-heavy project, for example, measures about 20M tokens in total, with a core of about 1.67M tokens that fits inside one 4M window. The panel shows only the account total, not a per-project split.
+On December 21, 2026, our SubQ console showed **7.3B tokens** across **11.9K requests** and **$0.00 spend** for the last 30 days: about 613K tokens per request. Spend is zero because SubQ currently offers Savant and Snap free of charge, not because this work would normally cost nothing. Whole document sets and code trees are read in one context instead of small retrieved fragments, several Savant agents work in parallel on the same material, and they re-read it across review rounds. One document-heavy project, for example, measures about 20M tokens in total, with a core of about 1.67M tokens that fits inside one 4M window. The panel shows only the account total, not a per-project split.
 
 ## Naming guide
 
@@ -401,7 +413,7 @@ What to fix first and what comes next, checked against the code: [docs/ROADMAP.m
 
 Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-token prompt containing the project's design documents and a fact sheet, and a 9,940-token answer (7,063 of them reasoning). The example session, wording details and the screenshots were added by hand before commit.
 
-Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand. Later changes to the app and CLI were then reflected here with other tools.
+Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.3B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand. Later changes to the app and CLI were then reflected here with other tools.
 
 ## Third-party code and tools
 
