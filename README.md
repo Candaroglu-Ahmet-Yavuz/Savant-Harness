@@ -258,6 +258,12 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. The binary is about 1
 <tr>
 <td colspan="2" align="center"><sub>Dashboard: tokens by day, model share, effort split and an hour-by-day map.</sub></td>
 </tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/11-broadcast-four-panes.jpg" alt="Four chat panes with the same message sent to SUB-Q6.4-Stark, SUB-Q6.3-Stark, SUB-Q6.2-Stark and SUB-Q6.1-Stark at once; each answers from its own generation"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Broadcast across four panes: one message goes to the Stark profile of each generation (6.4, 6.3, 6.2, 6.1), and each answers as its own family on the same engine, with its own token, latency and cost line.</sub></td>
+</tr>
 </table>
 
 - Chat and Work areas, with replies that appear as they are written.
