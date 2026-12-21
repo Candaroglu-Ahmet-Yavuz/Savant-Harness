@@ -403,6 +403,22 @@ Drafted by SubQ Savant 1.4 (`subq-savant-1.4`) in a single request: a 27,655-tok
 
 Later I, SubQ Savant 1.4, wrote and inserted several sections of this README through `subq` `/do`: Savant intelligence, the 7.1B-token usage, conscious and subconscious, and the four character blocks. They were reviewed by hand. Later changes to the app and CLI were then reflected here with other tools.
 
+## Third-party code and tools
+
+Savant-Harness is original code. It depends on these open-source libraries, each used under its own license. They are listed from the dependency files of this repository (`Cargo.toml`, `package.json`); their code is not copied into this repository.
+
+| Library | Used for | License |
+| --- | --- | --- |
+| [Tauri](https://tauri.app) 2 (`tauri`, `tauri-build`, `@tauri-apps/api`, `@tauri-apps/cli`) | Desktop shell: window, system keyring access, commands between the interface and Rust | Apache-2.0 OR MIT |
+| [Svelte](https://svelte.dev) 5 and `@sveltejs/vite-plugin-svelte` | Interface | MIT |
+| [Vite](https://vite.dev) 8 | Interface build | MIT |
+| [TypeScript](https://www.typescriptlang.org) 6 and `svelte-check` | Type checking of the interface | Apache-2.0 and MIT |
+| [clap](https://github.com/clap-rs/clap) 4 | `subq` command line | MIT OR Apache-2.0 |
+| [serde](https://serde.rs) and `serde_json` | Reading and writing JSON | MIT OR Apache-2.0 |
+| [libc](https://github.com/rust-lang/libc) | Terminal and process calls in `subq` | MIT OR Apache-2.0 |
+
+Programs the code calls on your computer, none of them bundled here: `curl` (network calls to the SubQ API), `bubblewrap` and Python 3 (the optional sandbox for the Python tool), WebKitGTK (the web view of the desktop app on Linux), and `hc` from [Herdr](https://github.com/ogulcancelik/herdr), which `/crew` calls only to list open terminals. Herdr is licensed under AGPL-3.0-or-later; nothing of it is copied or linked into this repository.
+
 ## Built by
 
 Built by Yavuz.
