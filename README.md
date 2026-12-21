@@ -12,7 +12,7 @@
 
 | Criterion | Evidence in this repository |
 |---|---|
-| **Use of long context** | The harness is built around the 4M-token window. The engine alone found ten hidden facts at every one of five sizes up to 3,175,496 tokens (10/10; [`benchmarks/long_context.py`](benchmarks/long_context.py)). The app and `subq` show the live context limit (4,194,304) and the real token count of every reply. Agents read a whole opened folder in one session. Our SubQ account read **7.3B tokens in 30 days** ([usage](#73b-tokens-in-30-days)). |
+| **Use of long context** | The harness is built around the 4M-token window. The engine alone found ten hidden facts at every one of five sizes up to 3,175,496 tokens (10/10; [`benchmarks/long_context.py`](benchmarks/long_context.py)). The app and `subq` show the live context limit (4,194,304) and the real token count of every reply. Agents read a whole opened folder in one session. We read and compacted our own large projects with SubQ Savant 1.4 through **OpenCode**, and the app and CLI call the SubQ API directly. In one request the engine took this whole repository (206 files, 821,708 tokens) and answered three cross-file questions correctly ([`benchmarks/whole_repo_demo.py`](benchmarks/whole_repo_demo.py)). Our SubQ account read **7.3B tokens in 30 days** ([usage](#73b-tokens-in-30-days)). |
 | **Technical execution** | A Tauri 2 and Svelte 5 desktop app (about 13 MB) and a Rust CLI (about 1.8 MB). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 31, CLI 64, app 8). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
 | **Usefulness** | Twelve Work agents with different jobs (a skeptic, a decision maker, a researcher, a structure mapper) plus twelve Chat profiles. A Folder button lets an agent read your project, Desktop or Documents (read only). Four-pane broadcast chat to compare agents on one question. Per-reply token, latency and cost line. |
 | **Originality** | One engine, many minds: each agent is an identity, method files and thinking cards that the harness attaches only when a message needs them, and each change is checked against a published results table ([measured results](#what-we-develop-and-what-we-measured)). |
@@ -87,7 +87,7 @@ Our agents are the conscious side, SubQ Savant 1.4 the subconscious one (a pictu
 
 ### What we read through it
 
-We used Savant-Harness on several of our own large projects: document sets, design documents and code trees. They are private, so we do not name them. Over 30 days our SubQ account read **7.3B tokens in 11.9K requests** ([usage](#73b-tokens-in-30-days)).
+We used Savant-Harness on several of our own large projects: document sets, design documents and code trees. They are private, so we do not name them. We read and compacted these projects with **SubQ Savant 1.4 through OpenCode** (Savant 1.4 by OpenCode); the Savant-Harness app and `subq` call the SubQ API directly. Over 30 days our SubQ account read **7.3B tokens in 11.9K requests** ([usage](#73b-tokens-in-30-days)).
 
 Some of these projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ.
 
