@@ -367,6 +367,30 @@ The program runs in a bubblewrap sandbox: no network, no home or project folder,
 
 ## Quick start
 
+### Prebuilt installers (Linux, macOS Apple Silicon & Intel, Windows)
+
+When a release is published on GitHub Releases, each release contains `.deb` / `.AppImage` (Linux), `.dmg` (macOS Apple Silicon `arm64` and Intel `x64`), NSIS `.exe` / `.msi` (Windows), the `subq` CLI binary for every target, and `SHA256SUMS.txt`.
+
+- **Linux (builds from source, no sudo) / macOS (downloads release, verifies SHA-256, no Rust or sudo):**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash
+  # inspect options or dry-run first:
+  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash -s -- --help
+  curl -fsSL https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.sh | bash -s -- --dry-run
+  ```
+- **Windows PowerShell (downloads release, verifies SHA-256, no admin):**
+  ```powershell
+  irm https://raw.githubusercontent.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/main/install.ps1 | iex
+  ```
+  (Set `$env:SAVANT_DRY_RUN="1"` or `$env:SAVANT_CLI_ONLY="1"` before running to dry-run or install only `subq`.)
+
+> **Unsigned builds ("unidentified developer" warning):** Release binaries are not code-signed or notarized yet.
+> - **macOS:** On first launch, right-click `Savant-Harness.app` and choose **Open** (or allow it under **System Settings → Privacy & Security → Open Anyway**).
+> - **Windows:** If SmartScreen prompts, click **More info → Run anyway**.
+> - **Python sandbox:** `run_python`, **Check**, `/verify`, and `/python` are **Linux only** (they require bubblewrap and libseccomp) and are disabled on macOS and Windows with no unsafe fallback.
+
+### Build from source (Linux)
+
 Prerequisites: Rust, Node + pnpm, WebKitGTK 4.1, and a SubQ API key.
 
 Desktop app:

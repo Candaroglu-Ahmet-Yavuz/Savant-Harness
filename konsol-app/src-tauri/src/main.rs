@@ -447,6 +447,10 @@ async fn snap_decide(model: String, payload: String) -> Result<String, String> {
 }
 
 fn main() {
+    if std::env::args().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
+        println!("Savant-Harness {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_info,
