@@ -490,21 +490,58 @@ mod tests {
         std::fs::write(&inside_hid, "secret-in-dir").unwrap();
         std::fs::write(app.join("ok.txt"), "visible").unwrap();
 
+        let strip_verbatim = |p: &Path| {
+            let s = p.display().to_string();
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+        };
         for (flag, target) in [("+h", &hid_file), ("+s", &sys_file), ("+h", &hid_dir)] {
-            assert!(std::process::Command::new("attrib").args([flag]).arg(target).status().unwrap().success());
+            let out = std::process::Command::new("attrib")
+                .args([flag, &strip_verbatim(target)])
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success() && has_hidden_or_system_attr(target),
+                "attrib {flag} failed for {}: stdout={} stderr={}",
+                target.display(),
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr),
+            );
         }
 
+        let alias_dir = app.join("PlainAlias");
+        let ps = crate::paths::system_powershell().unwrap();
+        let j_out = std::process::Command::new(ps)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "New-Item -ItemType Junction -Path $env:SV_LINK -Target $env:SV_TARGET | Out-Null",
+            ])
+            .env("SV_LINK", strip_verbatim(&alias_dir))
+            .env("SV_TARGET", strip_verbatim(&hid_dir))
+            .output()
+            .unwrap();
+        assert!(
+            j_out.status.success(),
+            "junction creation failed: stderr={}",
+            String::from_utf8_lossy(&j_out.stderr)
+        );
+
         assert!(open_root(&hid_dir.display().to_string(), &home).is_err());
+        assert!(open_root(&alias_dir.display().to_string(), &home).is_err());
         assert!(read_shown(&app, "plain_hidden.txt", 1).is_err());
         assert!(read_shown(&app, "plain_system.txt", 1).is_err());
         assert!(read_shown(&app, "PlainHiddenDir/note.txt", 1).is_err());
+        assert!(read_shown(&app, "PlainAlias/note.txt", 1).is_err());
         assert!(read_shown_bytes(&app, "plain_hidden.txt", 1024).is_err());
         assert!(list_shown(&app, "PlainHiddenDir").is_err());
+        assert!(list_shown(&app, "PlainAlias").is_err());
         let listed = list_shown(&app, ".").unwrap();
         assert_eq!(listed, "ok.txt");
 
         assert!(confine(&app, "ok.txt:stream", false).is_err());
         assert!(confine(&app, "C:relative.txt", false).is_err());
+        assert!(confine(&app, r"..\ok.txt", false).is_err());
     }
 
     #[test]
