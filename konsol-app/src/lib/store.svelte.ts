@@ -259,6 +259,8 @@ export interface ConversationThread {
   paneOnly?: boolean;
   /** Pinned conversations stay at the top of RECENTS. */
   pinned?: boolean;
+  /** Notes the user ticked for this conversation; the model gets them. */
+  noteIds?: string[];
 }
 
 const STORAGE_THEME = "savant-harness-theme";
@@ -721,6 +723,20 @@ export async function submitMessage(
   }
 }
 
+/** Put this conversation in a project (or take it out). */
+export function setThreadProject(threadId: string, projectId: string | undefined): void {
+  const target = consoleState.threads.find((t) => t.id === threadId);
+  if (target) target.projectId = projectId;
+}
+
+/** Tick or untick a note for this conversation. */
+export function toggleThreadNote(threadId: string, noteId: string): void {
+  const target = consoleState.threads.find((t) => t.id === threadId);
+  if (!target) return;
+  const now = target.noteIds ?? [];
+  target.noteIds = now.includes(noteId) ? now.filter((id) => id !== noteId) : [...now, noteId];
+}
+
 /** Ask the last question again: the last reply is dropped and its question is sent once more. */
 export async function regenerateLast(threadId: string): Promise<void> {
   const thread = consoleState.threads.find((t) => t.id === threadId);
@@ -862,7 +878,7 @@ async function deliver(input: {
     try {
       // A Work Zenith may consult its Snap decision model.
       const snap = area === "work" ? SNAP_FOR[modelId] : undefined;
-      const projectNotes = notesForModel(thread.projectId, modelId);
+      const projectNotes = notesForModel(thread.projectId, modelId, thread.noteIds);
       const base = projectNotes ? `${systemPromptFor(area, modelId)}\n\n${projectNotes}` : systemPromptFor(area, modelId);
       const system = snap ? `${base}\n\n${snapGuide(snap)}` : base;
       const check = area === "work" && consoleState.workCheck;

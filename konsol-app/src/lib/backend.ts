@@ -88,6 +88,22 @@ export async function browserNav(action: "back" | "forward" | "reload"): Promise
   await invoke("browser_nav", { action });
 }
 
+export interface ProjectFile {
+  name: string;
+  size: number;
+}
+/** The folder where a project's uploaded files live. */
+export const projectFilesDir = (projectId: string) => invoke<string>("project_files_dir", { projectId });
+export const projectFilesList = (projectId: string) => invoke<ProjectFile[]>("project_files_list", { projectId });
+export const projectFileDelete = (projectId: string, name: string) => invoke<void>("project_file_delete", { projectId, name });
+/** Copy a file the user picked into the project (read in the window, sent as base64). */
+export async function projectFileAdd(projectId: string, file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return await invoke<string>("project_file_add", { projectId, name: file.name, data: btoa(binary) });
+}
+
 export interface ViewResult {
   kind: "file" | "dir" | "image";
   path: string;

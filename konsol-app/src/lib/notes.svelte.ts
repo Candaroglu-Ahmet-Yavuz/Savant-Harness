@@ -79,9 +79,9 @@ export function deleteNote(id: string): void {
 
 /** The notes a model should know in this chat: the notes of the chat's project, the notes kept for
  *  this model, and the notes kept for every model. Cut to a safe size. */
-export function notesForModel(projectId: string | undefined, modelId: string, limit = 12000): string {
+export function notesForModel(projectId: string | undefined, modelId: string, pickedIds: string[] = [], limit = 12000): string {
   const own = notebook.notes.filter(
-    (n) => n.body.trim() && ((projectId && n.projectId === projectId) || n.modelId === "*" || n.modelId === modelId),
+    (n) => n.body.trim() && ((projectId && n.projectId === projectId) || n.modelId === "*" || n.modelId === modelId || pickedIds.includes(n.id)),
   );
   if (own.length === 0) return "";
   let out =

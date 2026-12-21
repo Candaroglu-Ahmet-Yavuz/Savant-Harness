@@ -78,6 +78,114 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+// ------------------------------------------------------------ project files
+// Files the user uploads to a project are copied into one visible folder, so the model can read them
+// with the same read-only tools as any opened folder.
+
+#[derive(serde::Serialize)]
+struct ProjectFile {
+    name: String,
+    size: u64,
+}
+
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+fn project_dir(project_id: &str) -> Result<std::path::PathBuf, String> {
+    let id: String = project_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    if id.is_empty() || id != project_id {
+        return Err("That project id is not valid.".into());
+    }
+    Ok(home_dir().ok_or("The home folder is unknown.")?.join("Savant-Harness-Projects").join(id))
+}
+
+fn clean_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).take(120).collect();
+    let cleaned = cleaned.trim().trim_start_matches('.').to_string();
+    if cleaned.is_empty() { "file".into() } else { cleaned }
+}
+
+/// The folder of a project's files (made if it does not exist yet).
+#[tauri::command]
+fn project_files_dir(project_id: String) -> Result<String, String> {
+    let dir = project_dir(&project_id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.display().to_string())
+}
+
+/// Copy an uploaded file (sent as base64) into the project folder; returns the name it was saved under.
+#[tauri::command]
+fn project_file_add(project_id: String, name: String, data: String) -> Result<String, String> {
+    let dir = project_dir(&project_id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let bytes = unbase64(&data).ok_or("The file could not be read.")?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err("A file may be up to 20 MB.".into());
+    }
+    let safe = clean_name(&name);
+    let (stem, ext) = match safe.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (safe.clone(), String::new()),
+    };
+    let mut path = dir.join(&safe);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.file_name().and_then(|f| f.to_str()).unwrap_or("file").to_string())
+}
+
+#[tauri::command]
+fn project_files_list(project_id: String) -> Result<Vec<ProjectFile>, String> {
+    let dir = project_dir(&project_id)?;
+    let Ok(read) = std::fs::read_dir(&dir) else { return Ok(Vec::new()) };
+    let mut list: Vec<ProjectFile> = read
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| ProjectFile { name: e.file_name().to_string_lossy().to_string(), size: e.metadata().map(|m| m.len()).unwrap_or(0) })
+        .collect();
+    list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(list)
+}
+
+/// Remove one file the user uploaded to a project (the original on the disk is not touched).
+#[tauri::command]
+fn project_file_delete(project_id: String, name: String) -> Result<(), String> {
+    let dir = project_dir(&project_id)?;
+    if name != clean_name(&name) {
+        return Err("That is not a file of this project.".into());
+    }
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err("That file was not found.".into());
+    }
+    std::fs::remove_file(path).map_err(|e| e.to_string())
+}
+
 /// Open a web address in the system browser (http and https only).
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -447,6 +555,10 @@ fn main() {
             browser_close,
             browser_nav,
             open_url,
+            project_files_dir,
+            project_file_add,
+            project_files_list,
+            project_file_delete,
             answer_permission,
             save_download,
             list_profiles,

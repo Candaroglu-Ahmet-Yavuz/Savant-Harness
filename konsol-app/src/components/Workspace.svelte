@@ -1,5 +1,6 @@
 <script lang="ts">
   import FolderPicker from "./FolderPicker.svelte";
+  import ContextPicker from "./ContextPicker.svelte";
   import CubeAnim from "./CubeAnim.svelte";
   import Greeting from "./Greeting.svelte";
   import InlineEditor from "./InlineEditor.svelte";
@@ -553,6 +554,7 @@
               <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
             <FolderPicker />
+            <ContextPicker />
             {#if isWork}
               <button type="button" class="composer-chip python-trigger" class:on={consoleState.workPython} aria-pressed={consoleState.workPython} title="Let the agent run Python in a sandbox (no network, no files) while it answers" onclick={() => (consoleState.workPython = !consoleState.workPython)}>Python</button>
               <button type="button" class="composer-chip check-trigger" class:on={consoleState.workCheck} aria-pressed={consoleState.workCheck} title="Run the code in a sandbox and fix it until the checks pass (Python)" onclick={() => (consoleState.workCheck = !consoleState.workCheck)}>Check</button>
