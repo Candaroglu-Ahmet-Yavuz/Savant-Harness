@@ -84,6 +84,70 @@ export function readUsage(): UsageRecord[] {
     return [];
   }
 }
+/** Add old conversations (from the local history file) to RECENTS, once. */
+export function addHistoryThreads(raw: string): number {
+  if (!raw) return 0;
+  let list: { area?: string; title?: string; createdAt?: number; updatedAt?: number; messages?: { sender?: string; text?: string; at?: number }[] }[];
+  try {
+    list = JSON.parse(raw).threads;
+  } catch {
+    return 0;
+  }
+  if (!Array.isArray(list)) return 0;
+  let added = 0;
+  const pinnedIds = readPinned();
+  list.forEach((t, i) => {
+    const id = `old-${i}`;
+    if (consoleState.threads.some((x) => x.id === id) || !Array.isArray(t.messages)) return;
+    const area: Area = t.area === "chat" ? "chat" : "work";
+    const messages: MessageEntry[] = t.messages.map((m, n) => ({
+      id: -(i * 10000 + n + 1),
+      sender: m.sender === "user" ? "user" : "mock",
+      area,
+      model: "subq-savant-1.4",
+      effort: "High",
+      effortApi: "max",
+      text: String(m.text ?? ""),
+      at: m.at || undefined,
+    }));
+    consoleState.threads.push({
+      id, area, title: String(t.title ?? "Old conversation"),
+      createdAt: t.createdAt ?? 0, updatedAt: t.updatedAt ?? 0, messages,
+      ...(pinnedIds.includes(id) ? { pinned: true } : {}),
+    });
+    added++;
+  });
+  return added;
+}
+
+/** Merge usage records from a JSON file (for example measured elsewhere). Returns how many were added; duplicates are skipped. */
+export function importUsage(list: unknown): number {
+  if (!Array.isArray(list)) return 0;
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : 0);
+  const have = readUsage();
+  const key = (r: UsageRecord) => `${r.at}|${r.model}|${r.tokIn}|${r.tokOut}`;
+  const seen = new Set(have.map(key));
+  let added = 0;
+  for (const x of list as Record<string, unknown>[]) {
+    if (!x || typeof x.model !== "string" || !num(x.at)) continue;
+    const rec: UsageRecord = {
+      at: num(x.at), model: x.model, effort: typeof x.effort === "string" ? x.effort : undefined,
+      area: x.area === "chat" ? "chat" : "work", project: typeof x.project === "string" ? x.project : "imported",
+      tokIn: num(x.tokIn), tokOut: num(x.tokOut), tokReason: num(x.tokReason), tokCache: num(x.tokCache),
+      ms: num(x.ms), activeMs: num(x.activeMs),
+    };
+    if (seen.has(key(rec))) continue;
+    seen.add(key(rec)); have.push(rec); added++;
+  }
+  try {
+    have.sort((a, b) => a.at - b.at);
+    localStorage.setItem(STORAGE_USAGE, JSON.stringify(have.slice(-20000)));
+  } catch {
+    return 0;
+  }
+  return added;
+}
+
 function appendUsage(rec: UsageRecord): void {
   try {
     const list = readUsage();
@@ -192,6 +256,8 @@ export interface ConversationThread {
   messages: MessageEntry[];
   /** Created for a split pane; kept out of RECENTS until it has a message. */
   paneOnly?: boolean;
+  /** Pinned conversations stay at the top of RECENTS. */
+  pinned?: boolean;
 }
 
 const STORAGE_THEME = "savant-harness-theme";
@@ -884,6 +950,29 @@ async function deliver(input: {
   thread.updatedAt = Date.now();
 }
 
+
+const STORAGE_PINNED = "savant-harness-pinned";
+function readPinned(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORAGE_PINNED) ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Pin or unpin a conversation in RECENTS; the choice is remembered on this computer. */
+export function togglePinThread(threadId: string): void {
+  const target = consoleState.threads.find((t) => t.id === threadId);
+  if (!target) return;
+  target.pinned = !target.pinned;
+  const rest = readPinned().filter((id) => id !== threadId);
+  try {
+    localStorage.setItem(STORAGE_PINNED, JSON.stringify(target.pinned ? [...rest, threadId] : rest));
+  } catch {
+    // Storage unavailable: the pin lasts until the app closes.
+  }
+}
 
 export function renameThread(threadId: string, title: string): void {
   const target = consoleState.threads.find((t) => t.id === threadId);

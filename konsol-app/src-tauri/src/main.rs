@@ -7,6 +7,44 @@ mod engine;
 use contract::{AppInfo, Area, Effort, MockReply, Profile};
 use harness_core::{router, runner, MockRequest};
 
+/// Old conversations imported by the user (a local JSON file); empty when there is none.
+#[tauri::command]
+fn read_history() -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    std::fs::read_to_string(home.join(".local/share/savant-harness/history.json")).unwrap_or_default()
+}
+
+/// Write a text file into a folder the user chose (inside the home folder) under a safe,
+/// unused name and return its path.
+#[tauri::command]
+fn save_download(dir: String, name: String, content: String) -> Result<String, String> {
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_').collect();
+    let safe = if safe.is_empty() || safe.starts_with('.') { "download.txt".to_string() } else { safe };
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).ok_or("No home folder")?;
+    let wanted = match dir.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if dir == "~" => home.clone(),
+        None => std::path::PathBuf::from(&dir),
+    };
+    let dir = std::fs::canonicalize(&wanted).map_err(|_| "That folder does not exist".to_string())?;
+    let home_real = std::fs::canonicalize(&home).map_err(|e| e.to_string())?;
+    if !dir.is_dir() || !dir.starts_with(&home_real) {
+        return Err("Choose an existing folder inside your home folder".into());
+    }
+    let (stem, ext) = match safe.rsplit_once('.') {
+        Some((s, e)) => (s.to_string(), format!(".{e}")),
+        None => (safe.clone(), String::new()),
+    };
+    let mut path = dir.join(&safe);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
@@ -188,6 +226,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_info,
+            read_history,
+            save_download,
             list_profiles,
             send_mock,
             engine_status,

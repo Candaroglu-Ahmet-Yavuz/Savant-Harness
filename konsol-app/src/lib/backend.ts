@@ -60,6 +60,19 @@ function normalizeProfile(raw: RawRecord, area: Area): ProfileItem {
   };
 }
 
+/** Save a text file into a folder the user chose (the web view cannot download blob links). Returns the path. */
+export async function saveDownload(dir: string, name: string, content: string): Promise<string> {
+  return await invoke<string>("save_download", { dir, name, content });
+}
+
+export async function readHistoryFile(): Promise<string> {
+  try {
+    return await invoke<string>("read_history");
+  } catch {
+    return "";
+  }
+}
+
 export async function fetchAppInfo(): Promise<AppInfo> {
   if (!hasTauriRuntime()) {
     return {

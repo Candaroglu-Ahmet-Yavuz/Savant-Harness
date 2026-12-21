@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { consoleState, readUsage, type UsageRecord } from "../lib/store.svelte";
+  import { consoleState, readUsage, importUsage, type UsageRecord } from "../lib/store.svelte";
   import Select from "./Select.svelte";
+  import { saveDownload } from "../lib/backend";
   import { effortLabel, type Effort } from "../lib/catalog";
 
   // ---------- Veri ----------
@@ -30,14 +31,17 @@
 
   // ---------- Filtre ----------
   let range: 7 | 30 | 90 | 0 = $state(30);
-  let areaF: "all" | "chat" | "work" = $state("all");
+  let areaF = $state<"all" | "chat" | "work">("all");
   let modelF = $state("all");
   // Every profile, used or not, plus anything only the records know about.
+  // The model list follows the Area filter: Chat shows only Chat models, Work only Work models.
   const models = $derived([...new Set([
-    ...consoleState.profiles.chat.map((p) => p.id),
-    ...consoleState.profiles.work.map((p) => p.id),
-    ...records.map((r) => r.model),
+    ...(areaF !== "work" ? consoleState.profiles.chat.map((p) => p.id) : []),
+    ...(areaF !== "chat" ? consoleState.profiles.work.map((p) => p.id) : []),
+    ...records.filter((r) => areaF === "all" || r.area === areaF).map((r) => r.model),
   ])].sort());
+  // A model picked earlier that is not in the new list goes back to "All models".
+  $effect(() => { if (modelF !== "all" && !models.includes(modelF)) modelF = "all"; });
   const view = $derived(records.filter((r) =>
     (range === 0 || r.at >= sod(Date.now()) - (range - 1) * DAY) &&
     (areaF === "all" || r.area === areaF) &&
@@ -63,7 +67,13 @@
     return [...m.values()].sort((a, b) => b.tokens - a.tokens);
   }
   const byModel = $derived(group((r) => r.model));
-  const byProject = $derived(group((r) => r.project));
+  // Project names are shown as neutral labels (Project A, B, ...) so no private name appears on screen or in the CSV.
+  const KEEP = new Set(["No project", "imported", "demo", "—"]);
+  const projectLabels = $derived(new Map(
+    [...new Set(records.map((r) => r.project))].filter((n) => !KEEP.has(n)).sort().map((n, i) => [n, `Project ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ""}`] as [string, string]),
+  ));
+  const projLabel = (n: string) => projectLabels.get(n) ?? n;
+  const byProject = $derived(group((r) => projLabel(r.project)));
   const byEffort = $derived(group((r) => effortName(r.effort)));
   const byArea = $derived(group((r) => (r.area === "work" ? "Work" : "Chat")));
   const topModel = $derived(byModel[0]?.name ?? "—");
@@ -124,7 +134,7 @@
   const PAGE = 50;
   const rows = $derived.by(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? view.filter((r) => `${r.model} ${effortName(r.effort)} ${r.project} ${r.area}`.toLowerCase().includes(s)) : [...view];
+    const list = s ? view.filter((r) => `${r.model} ${effortName(r.effort)} ${projLabel(r.project)} ${r.area}`.toLowerCase().includes(s)) : [...view];
     list.sort((a, b) => {
       // Effort sorts by strength (Low, High, Max), not by its stored name.
       const value = (r: UsageRecord) => (sortCol === "effort" ? ["Light", "Medium", "High"].indexOf(r.effort ?? "") : (r as unknown as Record<string, unknown>)[sortCol] ?? "");
@@ -136,13 +146,38 @@
   const pages = $derived(Math.max(1, Math.ceil(rows.length / PAGE)));
   $effect(() => { if (page >= pages) page = pages - 1; });
   function sortBy(c: Col) { if (sortCol === c) sortDir = sortDir === 1 ? -1 : 1; else { sortCol = c; sortDir = c === "at" ? -1 : 1; } }
+  let importNote = $state("");
+  async function importFile(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const added = importUsage(JSON.parse(await file.text()));
+      records = readUsage();
+      importNote = `${fmt(added)} records added`;
+    } catch {
+      importNote = "Not a usage file";
+    }
+    input.value = "";
+  }
   function exportCsv() {
     const head = ["time", "model", "effort", "area", "project", "input", "output", "reasoning", "cache", "duration_ms", "active_ms"];
-    const lines = rows.map((r) => [new Date(r.at).toISOString(), r.model, r.effort ? effortName(r.effort) : "", r.area, r.project, r.tokIn, r.tokOut, r.tokReason, r.tokCache, r.ms, r.activeMs].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
-    const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "savant-harness-usage.csv"; a.click();
-    URL.revokeObjectURL(a.href);
+    const lines = rows.map((r) => [new Date(r.at).toISOString(), r.model, r.effort ? effortName(r.effort) : "", r.area, projLabel(r.project), r.tokIn, r.tokOut, r.tokReason, r.tokCache, r.ms, r.activeMs].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
+    pendingCsv = [head.join(","), ...lines].join("\n");
+    saveDir = saveDir || "~/Downloads";
+    saveOpen = true;
+  }
+  let pendingCsv = "";
+  let saveOpen = $state(false);
+  let saveDir = $state("~/Downloads");
+  async function saveHere(dir: string) {
+    try {
+      const path = await saveDownload(dir, "savant-harness-usage.csv", pendingCsv);
+      importNote = `Saved: ${path}`;
+      saveOpen = false;
+    } catch (e) {
+      importNote = e instanceof Error ? e.message : String(e);
+    }
   }
   const COLS: { c: Col; label: string; num?: boolean }[] = [
     { c: "at", label: "Time" }, { c: "model", label: "Model" }, { c: "effort", label: "Effort" }, { c: "area", label: "Area" },
@@ -272,7 +307,20 @@
       <h2>Records <small>{fmt(rows.length)} {rows.length === 1 ? "row" : "rows"}</small></h2>
       <div class="tools">
         <input type="search" placeholder="Search model, effort, project…" bind:value={q} oninput={() => (page = 0)} />
+        <label class="imp">Import<input type="file" accept="application/json,.json" onchange={importFile} hidden /></label>
+        {#if importNote}<small>{importNote}</small>{/if}
         <button type="button" onclick={exportCsv} disabled={!rows.length}>Export CSV</button>
+        {#if saveOpen}
+          <div class="savebox">
+            <span>Save to:</span>
+            {#each ["~/Downloads", "~/Desktop", "~/Documents"] as place (place)}
+              <button type="button" onclick={() => saveHere(place)}>{place.slice(2)}</button>
+            {/each}
+            <input type="text" bind:value={saveDir} placeholder="~/folder" onkeydown={(e) => e.key === "Enter" && saveHere(saveDir)} />
+            <button type="button" onclick={() => saveHere(saveDir)}>Save</button>
+            <button type="button" onclick={() => (saveOpen = false)}>Cancel</button>
+          </div>
+        {/if}
       </div>
     </div>
     <div class="tbl-scroll">
@@ -282,7 +330,7 @@
           {#each rows.slice(page * PAGE, page * PAGE + PAGE) as r, i (`${r.at}-${r.model}-${i}`)}
             <tr>
               <td>{new Date(r.at).toLocaleString("en-US", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td>
-              <td>{r.model}</td><td>{effortName(r.effort)}</td><td>{r.area === "work" ? "Work" : "Chat"}</td><td>{r.project}</td>
+              <td>{r.model}</td><td>{effortName(r.effort)}</td><td>{r.area === "work" ? "Work" : "Chat"}</td><td>{projLabel(r.project)}</td>
               <td class="n">{fmt(r.tokIn)}</td><td class="n">{fmt(r.tokOut)}</td><td class="n">{fmt(r.tokReason)}</td><td class="n">{fmt(r.tokCache)}</td><td class="n">{mins(r.ms)}</td>
             </tr>
           {/each}
@@ -353,6 +401,10 @@
   .tools { display: flex; gap: 6px; }
   .tools input { width: 220px; }
   .tools button, .pager button { height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
+  .tools label.imp { height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
+  .tools .savebox { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tools .savebox input { width: 160px; }
+  .tools label.imp { display: inline-flex; align-items: center; cursor: pointer; }
   .tools button:disabled, .pager button:disabled { opacity: .4; cursor: default; }
   .pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
   .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 14px; }

@@ -18,7 +18,7 @@
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
-  import { activeThread, consoleState, deleteProject, deleteThread, openProject, openThread, renameProject, renameThread, startNewChat, toggleTheme } from "../lib/store.svelte";
+  import { activeThread, consoleState, deleteProject, deleteThread, openProject, openThread, renameProject, renameThread, togglePinThread, startNewChat, toggleTheme } from "../lib/store.svelte";
 
   type Kind = "project" | "thread";
   let menu: { kind: Kind; id: string } | null = $state(null);
@@ -63,7 +63,7 @@
     return [...consoleState.threads]
       // RECENTS follows the Chat / Work switch at the top.
       .filter((t) => t.area === consoleState.area && (!t.paneOnly || t.messages.length > 0))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
       .filter((t) => {
         if (!q) return true;
         return t.title.toLowerCase().includes(q) || t.area.includes(q);
@@ -272,12 +272,13 @@
             <span class="thread-title">{thread.title}</span>
             <span class="thread-meta">
               {#if projectName(thread)}<span class="thread-proj">{projectName(thread)} ·&nbsp;</span>{/if}
-              <span class="thread-area">{thread.area === "work" ? "Work" : "Chat"}</span>
+              {#if thread.pinned}<span class="thread-proj">Pinned ·&nbsp;</span>{/if}<span class="thread-area">{thread.area === "work" ? "Work" : "Chat"}</span>
             </span>
           </button>
           {/if}
           {#if menu && menu.kind === "thread" && menu.id === thread.id}
             <div class="row-menu" role="menu">
+              <button type="button" role="menuitem" onclick={() => { togglePinThread(thread.id); menu = null; }}>{thread.pinned ? "Unpin" : "Pin"}</button>
               <button type="button" role="menuitem" onclick={() => startRename("thread", thread.id, thread.title)}>Rename</button>
               <button type="button" role="menuitem" class="danger" onclick={() => doDelete("thread", thread.id)}>{confirmDel?.id === thread.id ? "Click again to delete" : "Delete"}</button>
             </div>

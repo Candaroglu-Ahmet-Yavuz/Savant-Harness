@@ -17,7 +17,8 @@
   import Preview from "./components/Preview.svelte";
   import ContextMenu from "./components/ContextMenu.svelte";
   import { paneState } from "./lib/panes.svelte";
-  import { consoleState, initConsole, setArea, toggleTheme } from "./lib/store.svelte";
+  import { addHistoryThreads, consoleState, initConsole, setArea, toggleTheme } from "./lib/store.svelte";
+  import { readHistoryFile } from "./lib/backend";
 
   let modelSearchInput: HTMLInputElement | null = $state(null);
   const split = $derived(consoleState.area === "chat" && paneState.tree !== null);
@@ -25,6 +26,7 @@
 
   onMount(() => {
     void initConsole();
+    void readHistoryFile().then((raw) => addHistoryThreads(raw));
 
     const onKeydown = async (event: KeyboardEvent) => {
       if (event.ctrlKey && !event.shiftKey && !event.altKey) {
