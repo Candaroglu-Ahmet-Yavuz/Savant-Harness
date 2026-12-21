@@ -216,7 +216,7 @@ fn curl_call(key: &str, url: &str, body: Option<&str>) -> Result<(u16, String), 
         let mut args: Vec<String> = vec![
             "-sS".into(),
             "--max-time".into(),
-            "120".into(),
+            (if body.is_some() { "86400" } else { "120" }).into(),
             "-H".into(),
             "@-".into(),
             "-o".into(),
@@ -509,7 +509,7 @@ fn stream_once(
     let result = (|| {
         let curl_bin = std::env::var("SUBQ_CURL_BIN").unwrap_or_else(|_| "curl".into());
         let mut child = Command::new(&curl_bin)
-            .args(["-sS", "-N", "--max-time", "600", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+            .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
             .arg(format!("@{}", path.display()))
             .arg(CHAT_URL)
             .stdin(Stdio::piped())

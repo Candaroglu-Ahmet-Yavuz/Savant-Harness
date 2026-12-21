@@ -25,10 +25,10 @@ use crate::{agent_info, Profile};
 
 pub const DEFAULT_API_BASE: &str = "https://api.subq.ai";
 pub const ENGINE_MODEL: &str = "subq-savant-1.4";
-pub const DEFAULT_MAX_TOKENS: u32 = 65_536;
+pub const DEFAULT_MAX_TOKENS: u32 = 128_000;
 /// Added to a reply the engine stopped at the length limit.
 pub const CUT_OFF: &str = "[Cut off: the reply reached the length limit.]";
-const CURL_MAX_TIME_SECS: &str = "600";
+const CURL_MAX_TIME_SECS: &str = "86400";
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -65,7 +65,7 @@ pub struct ChatMessage {
 }
 
 /// Rounds of reading before the model has to answer.
-const MAX_READ_ROUNDS: usize = 8;
+const MAX_READ_ROUNDS: usize = 40;
 
 /// One chat turn with optional folder reading and optional sandboxed Python.
 /// Returns the answer, file read labels and number of model requests.
@@ -786,7 +786,7 @@ fn stream_request(
     let tmp = TempFileGuard::write_json_0600(&bytes)?;
 
     let mut child = Command::new(curl_bin())
-        .args(["-sS", "-N", "--max-time", "1800", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+        .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
         .arg(format!("@{}", tmp.path.display()))
         .arg(format!("{}/v1/chat/completions", api_base()))
         .stdin(Stdio::piped())
@@ -861,7 +861,7 @@ pub fn chat_raw(api_key: &str, body: &serde_json::Value) -> Result<serde_json::V
     let bytes = serde_json::to_vec(&body).map_err(|e| format!("Failed to encode request JSON: {e}"))?;
     let tmp = TempFileGuard::write_json_0600(&bytes)?;
     let mut child = Command::new(curl_bin())
-        .args(["-sS", "-N", "--max-time", "1800", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
+        .args(["-sS", "-N", "--max-time", "86400", "-w", "\n__HTTP__%{http_code}", "-H", "@-", "-X", "POST", "--data-binary"])
         .arg(format!("@{}", tmp.path.display()))
         .arg(format!("{}/v1/chat/completions", api_base()))
         .stdin(Stdio::piped())

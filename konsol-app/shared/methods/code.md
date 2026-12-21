@@ -27,6 +27,12 @@ Writing or fixing a program against a specification, above all a long one with m
 - Money, fees and shares in integers: do exactly the stated rounding (floor, half up, toward zero), on the stated base, in the stated order. A stable tie-break must be explicit. Check that the total before equals the total after plus fees.
 - Reassembling a whole from overlapping pieces or searching over choices: define the overlap as the statement does (longest, first, unique), search with backtracking and memory of failed states, and return the failure value when no complete answer exists.
 
+## Contest problems (LiveCodeBench, AtCoder)
+- Read the limits first and turn them into the allowed cost: n up to 2e5 needs about n log n; n up to 20 allows 2^n; n up to 500 allows n^3. Name the algorithm family that fits that cost (sorting and two pointers, prefix sums, binary search on the answer, greedy with a proof, dynamic programming over a small state, graph search, union-find, segment tree, bitmask) before writing code.
+- Settle the answer on a tiny case by hand, write the brute force in your head or in the answer, and check that the fast idea gives the same result on the sample and on one case you invent.
+- Watch the usual losses: answers modulo a prime (keep every product inside the modulus), 64-bit sums, off-by-one at the ends, a query on an empty set, reading the whole input at once with `sys.stdin`.
+- Keep a budget. Decide the approach within a bounded amount of reasoning and write the whole program before the budget runs out. A correct but slower program, or the best partial idea written out as working code, beats a perfect idea that never reaches the answer. If you cannot find the full solution, write the best correct program you can for the parts you can handle.
+
 ## Traps
 - Changing the input when not asked.
 - Output in the wrong type or format (tuple against list, None against an error, order of keys).
