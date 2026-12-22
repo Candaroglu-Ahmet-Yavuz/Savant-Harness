@@ -104,11 +104,12 @@ jobs:
         working-directory: cli
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      # The bundle settings are in a file: PowerShell strips the quotes from inline JSON.
       - name: Build desktop bundle (unsigned)
         working-directory: konsol-app
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config '{"bundle":{"active":true,"windows":{"nsis":{"installMode":"currentUser"}}}}'
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json
 
       - name: Stage Linux release assets
         if: runner.os == 'Linux'
