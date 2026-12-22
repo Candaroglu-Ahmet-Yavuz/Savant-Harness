@@ -195,6 +195,35 @@ How the twelve agents line up with other model families, by role and version. Th
 
 <sub>`*` admiral · ⏳ our guess at a future model, not released · ✨ imagined by us, not a real model or version · ⚡ our nickname for Muse Wonder Full. Other model names belong to their respective owners.</sub>
 
+#### Why we split the responsibility
+
+<p align="center"><img src="docs/images/data-time-chart.png" alt="Concept chart with DATA on the vertical axis and TIME on the horizontal axis. The COST and NEED lines cross at the marginal point, 5M tokens in time 5, and split the chart into four zones: LOSS, RUSH, IDLE and WINS" width="75%"></p>
+<p align="center"><sub>Concept, not measured. DATA is the total number of tokens read across requests, not one context window. One unit of time reads 1M tokens.</sub></p>
+
+The aim is to share responsibility instead of loading everything onto one model. Each agent has one clear job, and one general intelligence, SubQ Savant 1.4, works underneath all of them. The design goal is fewer hallucinations, less time and lower cost.
+
+**More data is not always better.** EDGE, the gain minus the cost, rises with data up to the marginal point. After that, every extra source costs more than it adds. So choose the right sources, then read them whole.
+
+| Zone | What happens | Example |
+|---|---|---|
+| **WINS** | The data fits the time | 4M tokens in time 5 |
+| **RUSH** | Time is too short, so the answer is incomplete | 5M tokens in time 1 |
+| **LOSS** | Too much data to read well | 9M tokens in time 5 |
+| **IDLE** | The work is done and time is wasted | 5M tokens in time 8 |
+
+The box in the middle is the fine-tuning zone, the area with the highest gain: we tune data and time there, not the model. Easy questions need less data and move it down and to the left; hard questions move it up and to the right.
+
+**Time decides what the AI can see.** An AI tool gathers many sources and answers within the time it was programmed to use. Say a question comes in and the system has three minutes to research it. It answers from the sources it could reach in those three minutes, and leans on what it found most often. How much it can reach depends on the servers. Think of uploading a file in Windows: sometimes it takes 5 minutes, sometimes 10, sometimes 30. In the same way, hardware and software changes limit the sources an AI can reach before it answers, and that changes the answer.
+
+**Ceteris paribus, the result stays the same.** If every variable is held constant (the question, the sources, the time, the servers and the model's random choices), the system gives the same result, the way it was programmed to. In real life these variables move. Server load changes with the hour, and the model picks its words by probability. So a question asked 1,000 times can come back with 10 different answers. The variables changed, not the design. A user's special request is one more variable.
+
+**The same conscious, the same subconscious, a different answer.** This is why our benchmark scores can differ between runs, although we always use SubQ Savant 1.4. The conscious layer (the agents) and the subconscious layer (the engine) are the same. What changes is how well the engine understands the data in its context window and keeps it in mind, and the conditions on the servers at that moment. These systems work in tiny fractions of a second, so even a small fluctuation can change an answer.
+
+**Built for the business world.** What matters most here is that the systems and the tasks are designed for business. The branches of systematic thinking let a person and an AI work as one team, for higher productivity and efficiency. The agents strengthen the prompt and call specific sources, not all sources.
+
+<p align="center"><img src="docs/images/data-needs-time.webp" alt="Animated slideshow, Data needs time, in 13 slides: the DATA and TIME axes, the COST and NEED lines, the marginal point, the four zones, the rules, supply and demand, the formulas that decide an answer, the expected scores, our method, the measured gain of our agents in Python and in nine benchmarks, and why the right sources shorten the wait for all" width="100%"></p>
+<p align="center"><sub>Data needs time: the idea in 13 slides, with the formulas. Slides 5 and 9 show expected scores of the concept model; slides 11 and 12 show our measured results. <a href="docs/Data-Needs-Time.pptx">Download the PowerPoint file</a>.</sub></p>
+
 #### Robust
 <table>
 <tr>
