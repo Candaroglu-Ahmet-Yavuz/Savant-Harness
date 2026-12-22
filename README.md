@@ -4,8 +4,8 @@
 
 > Keywords: SubQ Savant 1.4, 4M-token context window, long-context AI agents, agent harness, multi-agent profiles, Tauri desktop app, Rust CLI, contextmaxxing.
 
-<p align="center"><img src="docs/screenshots/20-tour.webp" alt="Animated tour of Savant-Harness in 25 slides: Chat, Work, Broadcast, the Work agents and Chat profiles with their context sizes, the Python benchmark, Notebook, Projects, Dashboard, Calendar, Automations, Settings and the subq CLI" width="100%"></p>
-<p align="center"><sub>A 59-second tour: the app, the 24 profiles and their context sizes, what we added around SubQ Savant 1.4, and the tools. Some screens were edited for the tour: sample note text added; private project names, part of the API key and a settings tab that is not in v0.1.0 removed.</sub></p>
+<p align="center"><img src="docs/screenshots/20-tour.webp" alt="Animated tour of Savant-Harness in 24 slides: Chat, Work, Broadcast, the Work agents and Chat profiles with their context sizes, the Python benchmark, Notebook, Projects, Dashboard, Calendar, Automations, Settings and the subq CLI" width="100%"></p>
+<p align="center"><sub>A 57-second tour: the app, the 24 profiles and their context sizes, what we added around SubQ Savant 1.4, and the tools. Some screens were edited for the tour: sample note text added; private project names, part of the API key and a settings tab that is not in v0.1.0 removed.</sub></p>
 
 ## At a glance
 
