@@ -233,6 +233,94 @@ Savant is the evidence-obsessed researcher. It is good at forming competing hypo
 
 These are character profiles on one engine, not separately trained models.
 
+### Model families
+
+How the twelve Work agents line up with other model families. They are matched by role and version; this is not a performance comparison. `*` marks the admiral.
+
+<details>
+<summary><b>Part 1: Released models</b> (by Char and by Gen)</summary>
+
+A dash means no released model is matched to that slot.
+
+**By Char**
+
+| Char | Savant-Harness | Claude | ChatGPT | Muse | Gemini |
+|---|---|---|---|---|---|
+| **Robust** | **SUB-Q6.4-Robust\*** | Fable 5.2 | GPT-6.3 Astra | – | – |
+| **Robust** | SUB-Q6.2-Robust | Fable 5.1 | GPT-6.2 Astra | – | Gemini 4 Carbon |
+| **Robust** | SUB-Q6.1-Robust | Fable 5 | GPT-6 Astra | Muse Wonder Full | Gemini 4 Argon |
+| **Vertex** | **SUB-Q6.3-Vertex\*** | Opus 5.6 | GPT-6.2 Sol | – | – |
+| **Vertex** | SUB-Q6.2-Vertex | Opus 5.5 | GPT-6.1 Sol | – | Gemini 4 Neon |
+| **Vertex** | SUB-Q6.1-Vertex | Opus 5 | GPT-6 Sol | Muse Wonder 1.0 | – |
+| **Zenith** | SUB-Q6.4-Zenith | Sonnet 5.6 | – | – | – |
+| **Zenith** | SUB-Q6.3-Zenith | Sonnet 5.5 | GPT-6.1 Terra | Muse Ember 1.1 | Gemini 4 Hydrogen |
+| **Zenith** | **SUB-Q6.2-Zenith\*** | Sonnet 5 | GPT-5.6 Terra | Muse Ember 1.0 | – |
+| **Savant** | SUB-Q6.4-Savant | – | – | Muse Spark 1.3 | Gemini Helium |
+| **Savant** | SUB-Q6.3-Savant | Haiku 5.5 | – | Muse Spark 1.2 | – |
+| **Savant** | **SUB-Q6.1-Savant\*** | Haiku 4.5 | GPT-6 Luna | Muse Spark 1.1 | – |
+
+**By Gen**
+
+| Gen | Savant-Harness | Claude | ChatGPT | Muse | Gemini |
+|---|---|---|---|---|---|
+| **6.4** | **SUB-Q6.4-Robust\*** | Fable 5.2 | GPT-6.3 Astra | – | – |
+| **6.4** | SUB-Q6.4-Zenith | Sonnet 5.6 | – | – | – |
+| **6.4** | SUB-Q6.4-Savant | – | – | Muse Spark 1.3 | Gemini Helium |
+| **6.3** | **SUB-Q6.3-Vertex\*** | Opus 5.6 | GPT-6.2 Sol | – | – |
+| **6.3** | SUB-Q6.3-Zenith | Sonnet 5.5 | GPT-6.1 Terra | Muse Ember 1.1 | Gemini 4 Hydrogen |
+| **6.3** | SUB-Q6.3-Savant | Haiku 5.5 | – | Muse Spark 1.2 | – |
+| **6.2** | **SUB-Q6.2-Zenith\*** | Sonnet 5 | GPT-5.6 Terra | Muse Ember 1.0 | – |
+| **6.2** | SUB-Q6.2-Robust | Fable 5.1 | GPT-6.2 Astra | – | Gemini 4 Carbon |
+| **6.2** | SUB-Q6.2-Vertex | Opus 5.5 | GPT-6.1 Sol | – | Gemini 4 Neon |
+| **6.1** | **SUB-Q6.1-Savant\*** | Haiku 4.5 | GPT-6 Luna | Muse Spark 1.1 | – |
+| **6.1** | SUB-Q6.1-Robust | Fable 5 | GPT-6 Astra | Muse Wonder Full | Gemini 4 Argon |
+| **6.1** | SUB-Q6.1-Vertex | Opus 5 | GPT-6 Sol | Muse Wonder 1.0 | – |
+
+</details>
+
+<details>
+<summary><b>Part 2: Concept</b> (by Char and by Gen)</summary>
+
+A naming exercise: what if every family used the Savant-Harness numbering? These are not real product names or announcements, even where a name matches a released model.
+
+**By Char**
+
+| Char | Savant-Harness | Claude | ChatGPT | Muse | Gemini |
+|---|---|---|---|---|---|
+| **Robust** | **SUB-Q6.4-Robust\*** | CLD-6.4-Fable | GPT-6.4-Astra | MSC-6.4-Thunder | Gemini 4 Krypton |
+| **Robust** | SUB-Q6.2-Robust | CLD-6.2-Fable | GPT-6.2-Astra | MSC-6.2-Thunder | Gemini 4 Carbon |
+| **Robust** | SUB-Q6.1-Robust | CLD-6.1-Fable | GPT-6.1-Astra | MSC-6.1-Thunder | Gemini 4 Argon |
+| **Vertex** | **SUB-Q6.3-Vertex\*** | CLD-6.3-Opus | GPT-6.3-Sol | MSC-6.3-Wonder | Gemini 4 Cobalt |
+| **Vertex** | SUB-Q6.2-Vertex | CLD-6.2-Opus | GPT-6.2-Sol | MSC-6.2-Wonder | Gemini 4 Xenon |
+| **Vertex** | SUB-Q6.1-Vertex | CLD-6.1-Opus | GPT-6.1-Sol | MSC-6.1-Wonder | Gemini 4 Neon |
+| **Zenith** | SUB-Q6.4-Zenith | CLD-6.4-Sonnet | GPT-6.4-Terra | MSC-6.4-Ember | Gemini 4 Hydrogen |
+| **Zenith** | SUB-Q6.3-Zenith | CLD-6.3-Sonnet | GPT-6.3-Terra | MSC-6.3-Ember | Gemini 4 Lithium |
+| **Zenith** | **SUB-Q6.2-Zenith\*** | CLD-6.2-Sonnet | GPT-6.2-Terra | MSC-6.2-Ember | Gemini 4 Oxygen |
+| **Savant** | SUB-Q6.4-Savant | CLD-6.4-Haiku | GPT-6.4-Luna | MSC-6.4-Spark | Gemini 4 Helium |
+| **Savant** | SUB-Q6.3-Savant | CLD-6.3-Haiku | GPT-6.3-Luna | MSC-6.3-Spark | Gemini 4 Gluon |
+| **Savant** | **SUB-Q6.1-Savant\*** | CLD-6.1-Haiku | GPT-6.1-Luna | MSC-6.1-Spark | Gemini 4 Helix |
+
+**By Gen**
+
+| Gen | Savant-Harness | Claude | ChatGPT | Muse | Gemini |
+|---|---|---|---|---|---|
+| **6.4** | **SUB-Q6.4-Robust\*** | CLD-6.4-Fable | GPT-6.4-Astra | MSC-6.4-Thunder | Gemini 4 Krypton |
+| **6.4** | SUB-Q6.4-Zenith | CLD-6.4-Sonnet | GPT-6.4-Terra | MSC-6.4-Ember | Gemini 4 Hydrogen |
+| **6.4** | SUB-Q6.4-Savant | CLD-6.4-Haiku | GPT-6.4-Luna | MSC-6.4-Spark | Gemini 4 Helium |
+| **6.3** | **SUB-Q6.3-Vertex\*** | CLD-6.3-Opus | GPT-6.3-Sol | MSC-6.3-Wonder | Gemini 4 Cobalt |
+| **6.3** | SUB-Q6.3-Zenith | CLD-6.3-Sonnet | GPT-6.3-Terra | MSC-6.3-Ember | Gemini 4 Lithium |
+| **6.3** | SUB-Q6.3-Savant | CLD-6.3-Haiku | GPT-6.3-Luna | MSC-6.3-Spark | Gemini 4 Gluon |
+| **6.2** | **SUB-Q6.2-Zenith\*** | CLD-6.2-Sonnet | GPT-6.2-Terra | MSC-6.2-Ember | Gemini 4 Oxygen |
+| **6.2** | SUB-Q6.2-Robust | CLD-6.2-Fable | GPT-6.2-Astra | MSC-6.2-Thunder | Gemini 4 Carbon |
+| **6.2** | SUB-Q6.2-Vertex | CLD-6.2-Opus | GPT-6.2-Sol | MSC-6.2-Wonder | Gemini 4 Xenon |
+| **6.1** | **SUB-Q6.1-Savant\*** | CLD-6.1-Haiku | GPT-6.1-Luna | MSC-6.1-Spark | Gemini 4 Helix |
+| **6.1** | SUB-Q6.1-Robust | CLD-6.1-Fable | GPT-6.1-Astra | MSC-6.1-Thunder | Gemini 4 Argon |
+| **6.1** | SUB-Q6.1-Vertex | CLD-6.1-Opus | GPT-6.1-Sol | MSC-6.1-Wonder | Gemini 4 Neon |
+
+</details>
+
+Other model names belong to their respective owners.
+
 ### Work models (12)
 
 | Model | Generation | Discipline | Context | Role |
