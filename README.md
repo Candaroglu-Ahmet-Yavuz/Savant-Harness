@@ -4,9 +4,9 @@
 
 > Keywords: SubQ Savant 1.4, 4M-token context window, long-context AI agents, agent harness, multi-agent profiles, Tauri desktop app, Rust CLI, contextmaxxing.
 
-<p align="center"><img src="docs/screenshots/14-work-screen.jpg" alt="Savant-Harness desktop app, Work area: one prompt box with the model picker, effort, Folder, Python and Check" width="100%"></p>
-<p align="center"><img src="docs/screenshots/16-work-screen-context.jpg" alt="Savant-Harness desktop app, Work area with the sidebar and the Context panel open" width="100%"></p>
-<p align="center"><sub>The Work screen with the sidebar collapsed (top) and open beside the Context panel (bottom), which shows the session, the model, the effort, the 4,194,304-token context limit, the Tokenizer and the Timenizer stopwatch.</sub></p>
+<p align="center"><img src="docs/screenshots/18-chat-dark.jpg" alt="Savant-Harness desktop app, Chat area in the dark theme: one message box with the SUB-Q6.4-Stark profile, Folder, Project and Notes" width="100%"></p>
+<p align="center"><img src="docs/screenshots/19-work-light.jpg" alt="Savant-Harness desktop app, Work area in the light theme with the sidebar and the Context panel open" width="100%"></p>
+<p align="center"><sub>Chat in the dark theme (top) and Work in the light theme (bottom). The Context panel shows the session, the model, the effort, the 4,194,304-token context limit, the Tokenizer and the Timenizer stopwatch.</sub></p>
 
 ## At a glance
 
