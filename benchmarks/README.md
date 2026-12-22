@@ -61,7 +61,7 @@ subq bench benchmarks/mmlu-pro-10.jsonl --answers benchmarks/answers/mmlu-pro-10
 Ask a set yourself with `subq bench benchmarks/mmlu-pro-10.jsonl --once --as SUB-Q6.4-Robust`. That sends one question per request, which is not how the recorded runs were asked, and the engine answers the same question differently from run to run, so expect some difference.
 
 Read with care:
-- Five of the ten MMLU-Pro questions (1561, 3832, 6503, 4953, 4890) were studied before the latest run, and notes in the identity were written from them.
+- Five of the ten MMLU-Pro questions (1561, 3832, 6503, 4953, 4890) were studied before the latest run, and general rules drawn from the mistakes were written into the identity. The identity contains no question text or answer key.
 - We believe the key of 4890 is wrong (the excerpt is about election and predestination; the key names church corruption). It stays as published, so our answer counts as wrong.
 - Ten questions is very small: one question is 10%.
 
