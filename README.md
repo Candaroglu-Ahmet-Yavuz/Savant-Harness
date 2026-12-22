@@ -14,7 +14,7 @@
 - **Needle test:** ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10).
 - **Contextmaxxing in practice:** 7.3B tokens read in 30 days, and document sets compacted with Savant, for example about 20.5M tokens down to a 1.67M-token core that fits one window ([how](#what-we-read-through-it)).
 - **Measured, not claimed:** our agents against Gemini 4 Carbon and against the engine alone, with the questions' sources and every recorded answer ([results](#what-we-develop-and-what-we-measured), [benchmarks](benchmarks/)).
-- **Method, not memorization:** in two days our written methods raised the engine from 75% to an average of 92.3% on 40 Python questions, without training the model ([how](#higher-scores-in-two-days-by-teaching-the-method)).
+- **Method, not memorization:** in two days our agent instructions raised the engine from 75% to an average of 92.3% on 40 Python questions, without training the model ([how](#higher-scores-in-two-days-by-teaching-the-method)).
 - **Try it:** one install command for Linux, macOS or Windows, and a SubQ API key ([Quick start](#quick-start)).
 
 ## Higher scores in two days, by teaching the method
@@ -30,7 +30,7 @@ How we did it:
 
 1. **Find the mistake.** We read the wrong answers and asked which step failed.
 2. **Turn it into a general rule.** For example: "number every rule of the specification", or "test the rule on every training pair".
-3. **Give the rule to the agent** through its identity and [method files](konsol-app/shared/methods/), which anyone can read.
+3. **Give the rule to the agent** through its identity and [method files](konsol-app/shared/methods/), which anyone can read. The Python scores come from the identities alone; the method files were added later.
 4. **Ask again and record the result,** also when a score goes down: LiveCodeBench fell by 13.3 points, in runs cut short when our credit ran out.
 
 **No memorized answers.** We searched the agent instructions for the text of every benchmark question published in this repository and found no match. The tests are small, and in some of them missed questions were asked again after the methods improved, so new questions may gain less. All conditions are [below](#what-we-develop-and-what-we-measured).
