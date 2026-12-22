@@ -5,7 +5,7 @@
 > Keywords: SubQ Savant 1.4, 4M-token context window, long-context AI agents, agent harness, multi-agent profiles, Tauri desktop app, Rust CLI, contextmaxxing.
 
 <p align="center"><img src="docs/screenshots/20-tour.webp" alt="Animated tour of Savant-Harness in 25 slides: Chat, Work, Broadcast, the Work agents and Chat profiles with their context sizes, the Python benchmark, Notebook, Projects, Dashboard, Calendar, Automations, Settings and the subq CLI" width="100%"></p>
-<p align="center"><sub>A 72-second tour: the app, the 24 profiles and their context sizes, what we added around SubQ Savant 1.4, and the tools. Some screens were edited for the tour: sample note text added; private project names, part of the API key and a settings tab that is not in v0.1.0 removed.</sub></p>
+<p align="center"><sub>A 59-second tour: the app, the 24 profiles and their context sizes, what we added around SubQ Savant 1.4, and the tools. Some screens were edited for the tour: sample note text added; private project names, part of the API key and a settings tab that is not in v0.1.0 removed.</sub></p>
 
 ## At a glance
 
@@ -119,7 +119,7 @@ We used Savant-Harness on several of our own large projects: document sets, desi
 
 #### Compacting documents, not conversations
 
-In AI tools, "compact" usually means summarising a chat to free context. We did something different on purpose: we used SubQ Savant 1.4, through OpenCode, to compact the **documents themselves**: sets of Markdown, Word and DOCX files in our project folders. For us this was the first deliberate compaction of Markdown documents. Some projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ. We have not measured how much the compacted core loses against the originals, so we report the sizes, not a loss figure.
+In AI tools, "compact" usually means summarizing a chat to free context. We did something different on purpose: we used SubQ Savant 1.4, through OpenCode, to compact the **documents themselves**: sets of Markdown, Word and DOCX files in our project folders. For us this was the first deliberate compaction of Markdown documents. Some projects were much larger than one window, so we compacted them folder by folder. For one project we counted about **20.5M tokens** in total and reduced it to a core of about **1.67M tokens** that fits inside one 4M-token window, so the engine reads the whole core in one request instead of retrieved pieces. We counted with an OpenAI-style tokenizer, so SubQ's own count can differ. We have not measured how much the compacted core loses against the originals, so we report the sizes, not a loss figure.
 
 What the engine alone did on our measured tests: ten hidden facts found at every one of five sizes up to 3,175,496 tokens (10/10), 100% on Decisions and on BIG-Bench, 93.3% on AIME 2026, 90% on GPQA, 88.9% on LongBench v2 (nine questions) and 80% on LiveCodeBench. Its weak spot is ARC-AGI-2 (30%). We did not run a separate accuracy test on each private project, so for them we report the volume and the compaction, not an accuracy figure. All scores are in the [results tables](#what-we-develop-and-what-we-measured).
 
@@ -227,7 +227,7 @@ The box in the middle is the fine-tuning zone, the area with the highest gain: w
 #### Robust
 <table>
 <tr>
-<td width="45%" valign="top"><img src="docs/screenshots/conscious-robust.jpg" alt="Brain diagram labelled Conscious Robust and Subconscious SubQuadratic" width="100%"></td>
+<td width="45%" valign="top"><img src="docs/screenshots/conscious-robust.jpg" alt="Brain diagram labeled Conscious Robust and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
 Robust is the resilient skeptic. It is good at questioning hidden assumptions, stress-testing optimistic plans and spotting the risks that follow a decision. Under pressure it stays calm and direct, keeps asking what could fail, and gives an unsentimental answer.
@@ -239,7 +239,7 @@ Robust is the resilient skeptic. It is good at questioning hidden assumptions, s
 #### Vertex
 <table>
 <tr>
-<td width="45%" valign="top"><img src="docs/screenshots/conscious-vertex.jpg" alt="Brain diagram labelled Conscious Vertex and Subconscious SubQuadratic" width="100%"></td>
+<td width="45%" valign="top"><img src="docs/screenshots/conscious-vertex.jpg" alt="Brain diagram labeled Conscious Vertex and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
 Vertex is the structural architect. It is good at mapping dependencies and trade-offs, comparing options and showing how one change ripples through a system. It takes technical structures apart, finds the weak points, and turns scattered findings into one coherent picture.
@@ -251,7 +251,7 @@ Vertex is the structural architect. It is good at mapping dependencies and trade
 #### Zenith
 <table>
 <tr>
-<td width="45%" valign="top"><img src="docs/screenshots/conscious-zenith.jpg" alt="Brain diagram labelled Conscious Zenith and Subconscious SubQuadratic" width="100%"></td>
+<td width="45%" valign="top"><img src="docs/screenshots/conscious-zenith.jpg" alt="Brain diagram labeled Conscious Zenith and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
 Zenith is the decisive commander. It is good at ranking options, stating trade-offs and committing to an actionable path when a call is needed. It weighs opposing arguments, asks for missing evidence rather than guessing, and sets priorities when something has gone wrong.
@@ -263,7 +263,7 @@ Zenith is the decisive commander. It is good at ranking options, stating trade-o
 #### Savant
 <table>
 <tr>
-<td width="45%" valign="top"><img src="docs/screenshots/conscious-savant.jpg" alt="Brain diagram labelled Conscious Savant and Subconscious SubQuadratic" width="100%"></td>
+<td width="45%" valign="top"><img src="docs/screenshots/conscious-savant.jpg" alt="Brain diagram labeled Conscious Savant and Subconscious SubQuadratic" width="100%"></td>
 <td width="55%" valign="top">
 
 Savant is the evidence-obsessed researcher. It is good at forming competing hypotheses, auditing resources, constraints and risk, and showing the evidence behind each claim. It breaks problems down to first principles and checks whether a conclusion rests on fundamentals or habit.
@@ -321,7 +321,7 @@ The Work area has twelve agents: four generations with three agents each. Each g
 | 6.4 | Reflectical, chaotic systems | **Robust** | Zenith | Savant | Vertex |
 | 6.3 | Synthetical, complex systems | **Vertex** | Zenith | Savant | Robust |
 | 6.2 | Dialectical, complicated systems | **Zenith** | Robust | Vertex | Savant |
-| 6.1 | Analytical, clear systems | **Savant** | Robust | Vertex | Zenith |
+| 6.1 | Analytical, open systems | **Savant** | Robust | Vertex | Zenith |
 
 Every character leads one generation, supports two and sits one out. Robust and Vertex lead 6.4 and 6.3 with Zenith and Savant in support; in 6.2 and 6.1 the roles swap.
 
@@ -455,7 +455,7 @@ In the `subq` screen the mouse wheel and PgUp/PgDn scroll, also while an answer 
 
 Off by default. In `subq` type `/python on` (or add `--python` to `subq bench`); in the desktop app press **Python** under the message box in Work. The agent can then run its own programs, at most four per answer, and you see each program and its output.
 
-The program runs in a bubblewrap sandbox: no network, no home or project folder, a fresh process each time, time and memory limits, and no new processes or threads. It needs Linux with bubblewrap and libseccomp. Benchmark results made with it are labelled "with code execution" and are not compared with runs without it. Its effect on scores is not measured yet.
+The program runs in a bubblewrap sandbox: no network, no home or project folder, a fresh process each time, time and memory limits, and no new processes or threads. It needs Linux with bubblewrap and libseccomp. Benchmark results made with it are labeled "with code execution" and are not compared with runs without it. Its effect on scores is not measured yet.
 
 ## Install details
 
