@@ -46,7 +46,7 @@ Then open a new terminal, run `subq connect` with your SubQ API key, and start w
 | Criterion | Evidence in this repository |
 |---|---|
 | **Use of long context** | The harness is built around the 4M-token window. The engine alone found ten hidden facts at every one of five sizes up to 3,175,496 tokens (10/10; [`benchmarks/long_context.py`](benchmarks/long_context.py)). The app and `subq` show the live context limit (4,194,304) and the real token count of every reply. Agents read a whole opened folder in one session. We read and compacted our own large projects with SubQ Savant 1.4 through **OpenCode**, and the app and CLI call the SubQ API directly. In one request the engine took this whole repository (206 files, 821,708 tokens) and answered three cross-file questions correctly ([`benchmarks/whole_repo_demo.py`](benchmarks/whole_repo_demo.py)). Our SubQ account read **7.3B tokens in 30 days** ([usage](#73b-tokens-in-30-days)). |
-| **Technical execution** | A Tauri 2 and Svelte 5 desktop app (about 13 MB) and a Rust CLI (about 1.8 MB). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 37, CLI 64, app 11). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
+| **Technical execution** | A Tauri 2 and Svelte 5 desktop app (18.5 MB) and a Rust CLI (2.9 MB; Linux x64 sizes in v0.1.0). An optional Python tool in a bubblewrap and seccomp sandbox with a run-and-check loop. All test suites pass (harness-core 37, CLI 64, app 11). Benchmarks use fixed questions, hidden tests and recorded answers ([`benchmarks/`](benchmarks/)). |
 | **Usefulness** | Twelve Work agents with different jobs (a skeptic, a decision maker, a researcher, a structure mapper) plus twelve Chat profiles. A Folder button lets an agent read your project, Desktop or Documents (read only). Four-pane broadcast chat to compare agents on one question. Per-reply token, latency and cost line. |
 | **Originality** | One engine, many minds: each agent is an identity, method files and thinking cards that the harness attaches only when a message needs them, and each change is checked against a published results table ([measured results](#what-we-develop-and-what-we-measured)). |
 
@@ -360,7 +360,7 @@ The desktop app is built with Tauri v2, Rust and Svelte 5. In CI (`build.yml`), 
 - Per-reply metrics: input, cached, output and reasoning tokens; latency; cost at $0.10 input, $0.01 cached and $0.50 output per 1M tokens.
 - Context panel with Tokenizer and the Timenizer stopwatch.
 - Dashboard, Calendar, Projects, and a Subagents page with 12 agents and 4 persona bots.
-- Attachments are shown locally only; they are not uploaded.
+- Files attached to a message are shown locally only; the model does not receive them. Files added to a project are copied to a folder on your computer (`~/Savant-Harness-Projects`); an agent working in that project can read them, and what it reads is sent to the SubQ API.
 
 
 ### Desktop workspace additions
@@ -508,15 +508,18 @@ Or set `SUBQ_API_KEY` for one session: `export SUBQ_API_KEY=...` on Linux and ma
 | `Savant Agents/` | The 12 agent profiles, their shared rules and the test plan |
 | `AI agents/` | Agent design material |
 | `Savant Memory/` | Memory design material |
+| `benchmarks/` | [Question sets, recorded answers, sources and conditions](benchmarks/README.md) behind the results tables |
 | `docs/` | [How to use the agents](docs/USING-THE-AGENTS.md), [roadmap](docs/ROADMAP.md) and screenshots |
 | `docs/design/` | Early design documents: the SUB-Q ecosystem, Chat/Work and Code/CLI models, harness and memory architecture |
-| `konsol-app/packaging/` | Install scripts, including `install-user.sh` |
+| `install.sh`, `install.ps1` | One-command installers for Linux and macOS, and for Windows |
+| `konsol-app/packaging/` | Per-user install scripts for a build from source (`install-user.sh`, `install-user.ps1`) |
+| `.github/workflows/` | Build and test on four targets (`build.yml`), release packages (`release.yml`) |
 
 ## Honest limits
 
 - The 24 profiles are harness profiles on one engine. They are not 24 trained models. A first coding benchmark of these agents, with its conditions and limits, is in [`benchmarks/`](benchmarks/).
 - A reply cut off at the output limit is flagged by both `subq` and the desktop app.
-- Files and photos selected in the desktop app are not uploaded. They are shown locally only.
+- Files and photos attached to a message are shown locally only; the model does not receive them. To let an agent read files, add them to a project or open a folder.
 - Persistent chat history across restarts is not implemented.
 - `/do` is a first Terminal Executor step: it runs on your machine, not in an isolated sandbox. The command deny-list is a backstop; read each command before you approve it. The check loop covers Python only; the Optimization Engine is planned.
 - The `subq memory` commands, agent training/teacher loop, and account sign-in are planned.
