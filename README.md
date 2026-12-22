@@ -19,9 +19,6 @@
 
 ## Quick start
 
-> [!NOTE]
-> The macOS and Windows commands start working with release v0.1.0, which is being built now. The Linux command builds from source.
-
 **Linux**
 
 ```sh
@@ -42,7 +39,7 @@ irm https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/raw/main/install.ps
 
 Then open a new terminal, run `subq connect` with your SubQ API key, and start with `subq` or the **Savant-Harness** app.
 
-<sub>Not code-signed yet: on first launch, right-click → **Open** (macOS) or **More info → Run anyway** (Windows). [Requirements, CLI only and other options](#install-details)</sub>
+<sub>Not code-signed yet: on first launch, right-click → **Open** (macOS) or **More info → Run anyway** (Windows). Linux builds from source. Ready-made files are in [Releases](https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/releases/latest). [Requirements, CLI only and other options](#install-details)</sub>
 
 ## Why this entry fits the judging criteria
 
