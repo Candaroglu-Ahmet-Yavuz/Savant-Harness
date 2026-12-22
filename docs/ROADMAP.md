@@ -42,7 +42,7 @@ The 12 agents are claims until tested. [TEST-PLAN.md](../Savant%20Agents/TEST-PL
 
 ## Housekeeping
 
-- Done: the repository uses the MIT license.
+- Done: the repository uses the PolyForm Noncommercial License 1.0.0; commercial use needs separate permission from the author.
 - Retake screenshots that show the removed orchestrator.
 - `EN/` and `AI agents/` hold overlapping design documents, some written before the orchestrator was removed (now marked at the top). Merge them.
 - `konsol-app/src/lib/agents.ts` is not imported anywhere.

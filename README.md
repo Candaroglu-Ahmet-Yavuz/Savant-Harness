@@ -616,4 +616,9 @@ I use Arch, btw.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The third-party libraries keep their own licenses, listed above.
+Savant-Harness is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright (c) 2026 Candaroglu Ahmet Yavuz.
+
+- **Free for noncommercial use:** you may use, study, change and share it for personal projects, research and education, under the terms of the license.
+- **Commercial use needs separate permission:** all commercial rights stay with the author. To ask for a commercial license, [open an issue](https://github.com/Candaroglu-Ahmet-Yavuz/Savant-Harness/issues).
+
+The third-party libraries keep their own licenses, listed above.
