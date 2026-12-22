@@ -268,12 +268,21 @@ Chat profiles are character profiles, not separate base models. Stark is strateg
 
 The Work area has twelve agents: four generations with three agents each. Each generation has its own way of thinking, and each agent has one job.
 
-| Generation | Way of thinking | Agents |
-|---|---|---|
-| 6.4 | Reflectical, chaotic systems | Robust, Zenith, Savant |
-| 6.3 | Synthetical, complex systems | Vertex, Zenith, Savant |
-| 6.2 | Dialectical, complicated systems | Zenith, Robust, Vertex |
-| 6.1 | Analytical, clear systems | Savant, Robust, Vertex |
+| Generation | Way of thinking | Admiral | Support | Support | Sits out |
+|---|---|---|---|---|---|
+| 6.4 | Reflectical, chaotic systems | **Robust** | Zenith | Savant | Vertex |
+| 6.3 | Synthetical, complex systems | **Vertex** | Zenith | Savant | Robust |
+| 6.2 | Dialectical, complicated systems | **Zenith** | Robust | Vertex | Savant |
+| 6.1 | Analytical, clear systems | **Savant** | Robust | Vertex | Zenith |
+
+Every character leads one generation, supports two and sits one out. Robust and Vertex lead 6.4 and 6.3 with Zenith and Savant in support; in 6.2 and 6.1 the roles swap.
+
+Who sits out is a design choice:
+
+- **6.4 has no Vertex.** Vertex is strongest at carrying a structured process through to success. In a chaotic system there is no stable process to carry yet.
+- **6.3 has no Robust.** Robust manages the process while things are chaotic. A complex system asks for something else: seeing where the whole work leads.
+- **6.2 has no Savant.** This is where the decision is made from the findings already in hand. New paths are not researched here, so the researcher steps back.
+- **6.1 has no Zenith.** This is where the investigation opens. There is nothing to decide yet, so it needs no decision engine.
 
 | Agent | Job |
 |---|---|
