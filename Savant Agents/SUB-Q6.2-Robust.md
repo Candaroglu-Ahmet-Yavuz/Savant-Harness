@@ -143,4 +143,4 @@ Then say that your model code is SUB-Q6.2-Robust and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if there are at least three scenarios with a trigger for each and it is shown not to reverse the decision.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.

@@ -12,6 +12,7 @@
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use std::io::{BufRead, IsTerminal, Read, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::process::ExitCode;
 
@@ -126,8 +127,9 @@ impl Pricing {
 }
 
 pub fn pricing_path() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-    home.join(".config/savant-harness/pricing.toml")
+    harness_core::paths::config_dir()
+        .unwrap_or_default()
+        .join("pricing.toml")
 }
 
 pub fn parse_pricing_toml(content: &str) -> Pricing {
@@ -368,8 +370,9 @@ const BOTS: [Bot; 4] = [
 // ---------------------------------------------------------------- usage log
 
 fn usage_path() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-    home.join(".local/share/savant-harness/cli-usage.jsonl")
+    harness_core::paths::data_dir()
+        .unwrap_or_default()
+        .join("cli-usage.jsonl")
 }
 
 pub fn log_usage(cmd: &str, model: &str, effort: &str, m: &ReplyMetrics) {
@@ -515,6 +518,10 @@ enum Command {
 }
 
 fn cmd_bench(file: &std::path::Path, out: &std::path::Path, effort: &str, tries: usize, agent: Option<String>, once: bool, python: bool) -> u8 {
+    if python && !harness_core::verify::python_available() {
+        eprintln!("error: Python sandbox is available on Linux only (requires bubblewrap and seccomp).");
+        return 1;
+    }
     let persona = match agent {
         None => String::new(),
         Some(id) => match find_profile("work", &id) {
@@ -978,6 +985,11 @@ fn cmd_chat(model: String, effort: String, prompt: Option<String>) -> u8 {
 pub fn python_command(text: &str, enabled: &mut bool, show: &mut dyn FnMut(&str)) -> bool {
     let arg = if text == "/python" { "" } else if let Some(arg) = text.strip_prefix("/python ") { arg.trim() } else { return false; };
     match arg {
+        "on" if !harness_core::verify::python_available() => {
+            *enabled = false;
+            show("Python sandbox is available on Linux only (requires bubblewrap and seccomp).");
+            return true;
+        }
         "on" => *enabled = true,
         "off" => *enabled = false,
         "" => {},
@@ -1366,11 +1378,13 @@ fn resolve_work_model_arg<'a>(work: &'a [Profile], arg: &str) -> Option<&'a Prof
 
 // ---------------------------------------------------------------- raw termios line editor
 
+#[cfg(unix)]
 struct RawTermGuard {
     fd: libc::c_int,
     orig: libc::termios,
 }
 
+#[cfg(unix)]
 impl RawTermGuard {
     fn enter(fd: libc::c_int) -> std::io::Result<Self> {
         let mut orig: libc::termios = unsafe { std::mem::zeroed() };
@@ -1389,6 +1403,7 @@ impl RawTermGuard {
     }
 }
 
+#[cfg(unix)]
 impl Drop for RawTermGuard {
     fn drop(&mut self) {
         unsafe {
@@ -1553,6 +1568,7 @@ fn read_utf8_char<R: Read>(first: u8, reader: &mut R) -> Option<char> {
     std::str::from_utf8(&bytes[..width]).ok()?.chars().next()
 }
 
+#[cfg(unix)]
 fn read_tty_line(
     prompt: &str,
     history: &[String],
@@ -1762,6 +1778,7 @@ fn read_tty_line(
 
 fn interactive_shell() -> u8 {
     let is_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    #[cfg(unix)]
     if is_tty {
         return tui::run_tui();
     }
@@ -1781,6 +1798,7 @@ fn interactive_shell() -> u8 {
 
     loop {
         let prompt = format!("[Python {}] {} › ", if python { "on" } else { "off" }, st.bold(&active.id));
+        #[cfg(unix)]
         let line = if is_tty {
             match read_tty_line(&prompt, &history, &work, &st) {
                 ReadOutcome::Line(l) => l,
@@ -1788,6 +1806,16 @@ fn interactive_shell() -> u8 {
                 ReadOutcome::Eof => break,
             }
         } else {
+            print!("{prompt}");
+            let _ = std::io::stdout().flush();
+            let mut s = String::new();
+            match std::io::stdin().read_line(&mut s) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => s,
+            }
+        };
+        #[cfg(not(unix))]
+        let line = {
             print!("{prompt}");
             let _ = std::io::stdout().flush();
             let mut s = String::new();

@@ -6,14 +6,29 @@
 //! written without seeing the solution). Tests that score an answer must never
 //! be fed back through this loop.
 
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use std::process::Command;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::LayerState;
 
+/// True only on Linux, where bubblewrap and seccomp isolate untrusted Python.
+pub const fn python_available() -> bool {
+    cfg!(target_os = "linux")
+}
+
+#[cfg(not(target_os = "linux"))]
+const LINUX_ONLY_MSG: &str = "Python sandbox is available on Linux only (requires bubblewrap and seccomp).";
+
 pub fn status() -> LayerState {
-    LayerState::Ready
+    if python_available() {
+        LayerState::Ready
+    } else {
+        LayerState::Unimplemented
+    }
 }
 
 /// Check the mock label, not a model result or a terminal operation.
@@ -24,7 +39,9 @@ pub(crate) fn check_mock(response: String) -> Result<String, &'static str> {
     Ok(response)
 }
 
+#[cfg(target_os = "linux")]
 const SECONDS: u32 = 10;
+#[cfg(target_os = "linux")]
 const SHOWN: usize = 1_500;
 
 #[derive(Debug, Clone)]
@@ -34,6 +51,7 @@ pub struct Run {
     pub output: String,
 }
 
+#[cfg(target_os = "linux")]
 fn scratch() -> Result<PathBuf, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("harness-run-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -43,6 +61,7 @@ fn scratch() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+#[cfg(target_os = "linux")]
 fn tail(text: &str) -> String {
     let skip = text.chars().count().saturating_sub(SHOWN);
     text.chars().skip(skip).collect()
@@ -50,20 +69,31 @@ fn tail(text: &str) -> String {
 
 /// bwrap stays visible inside as a process, so it must not carry the host's
 /// environment: a program could read keys from /proc/<pid>/environ.
+#[cfg(target_os = "linux")]
 fn clean_env(command: &mut Command) {
     command.env_clear().env("PATH", "/usr/bin:/bin");
 }
 
+#[cfg(target_os = "linux")]
 fn sandbox() -> Command {
     let mut command = Command::new("bwrap");
     clean_env(&mut command);
     command
         .args(["--unshare-all", "--die-with-parent", "--new-session", "--ro-bind", "/usr", "/usr"])
-        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"])
-        .args(["--proc", "/proc", "--dev", "/dev"]);
+        .args(["--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"]);
+    if Path::new("/usr/lib64").exists() {
+        // Debian/Ubuntu keep ld-linux in /usr/lib64; Arch symlinks /usr/lib64 -> lib.
+        command.args(["--symlink", "usr/lib64", "/lib64"]);
+    } else if Path::new("/lib64").is_dir() {
+        command.args(["--ro-bind", "/lib64", "/lib64"]);
+    } else {
+        command.args(["--symlink", "usr/lib", "/lib64"]);
+    }
+    command.args(["--proc", "/proc", "--dev", "/dev"]);
     command
 }
 
+#[cfg(target_os = "linux")]
 fn in_sandbox(dir: &Path, script: &str) -> Result<Run, String> {
     let shell = format!(
         "prlimit --as=1000000000 --fsize=1000000 timeout -s KILL {SECONDS} python3 -B {script} >out 2>&1; echo $? >code"
@@ -88,17 +118,21 @@ fn in_sandbox(dir: &Path, script: &str) -> Result<Run, String> {
         return Err(format!("The sandbox did not start: {}", tail(&String::from_utf8_lossy(&done.stderr))));
     }
     let mut output = tail(&read("out"));
-    if code.trim() == "137" {
+    if matches!(code.trim(), "124" | "137") {
         output.push_str("\n[stopped: time limit]");
+    } else if code.trim() != "0" && output.trim().is_empty() {
+        output.push_str(&format!("[exit {}]", code.trim()));
     }
     Ok(Run { passed: code.trim() == "0", output })
 }
 
+#[cfg(target_os = "linux")]
 fn marker() -> String {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     format!("harness-finished-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+#[cfg(target_os = "linux")]
 fn with_scratch<T>(files: &[(&str, &str)], then: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let dir = scratch()?;
     let result = files
@@ -111,6 +145,7 @@ fn with_scratch<T>(files: &[(&str, &str)], then: impl FnOnce(&Path) -> Result<T,
 
 /// Run `solution` as a program; with `checks`, run them after it with its names
 /// imported. Passing means the run got to the end, not only that it exited 0.
+#[cfg(target_os = "linux")]
 pub fn run_python(solution: &str, checks: Option<&str>) -> Result<Run, String> {
     let done = marker();
     let runner = match checks {
@@ -127,9 +162,15 @@ pub fn run_python(solution: &str, checks: Option<&str>) -> Result<Run, String> {
     })
 }
 
+#[cfg(not(target_os = "linux"))]
+pub fn run_python(_solution: &str, _checks: Option<&str>) -> Result<Run, String> {
+    Err(LINUX_ONLY_MSG.into())
+}
+
 /// Chat programs are untrusted. Refuse process creation (including threads)
 /// before executing any model code. The filter survives exec and cannot be
 /// removed. Failure to load libseccomp or the filter stops the program.
+#[cfg(target_os = "linux")]
 const CHAT_LAUNCHER: &str = r#"
 import ctypes as c
 import errno
@@ -161,10 +202,12 @@ runpy.run_path("/work/solution.py", run_name="__main__")
 pub const PYTHON_RULE: &str = "## Using run_python\nUse it for exact arithmetic, equations, unit conversions, real-versus-ideal comparisons, counting, grid transformations (test your rule on every example before predicting) and checking numeric options against the question. Do not use it for recall, reading, literary or legal judgement, or opinion. Before trusting output, check that every constant, sign, unit and boundary matches the question, and test a known or small case; for \"first\" or \"smallest\" scan from the start; never hard-code an option just to print it. Each call is a fresh process. If a run fails, fix the cause once and rerun; after two failures solve without it and say the calculation was not verified by code.";
 
 pub const MAX_CHAT_CODE_BYTES: usize = 32_000;
+#[cfg(target_os = "linux")]
 const CHAT_OUTPUT_BYTES: u64 = 1_000_000;
 
 /// One fresh, isolated Python process for a chat tool call. No open project
 /// folder is mounted, even when the caller has one. Output is combined.
+#[cfg(target_os = "linux")]
 pub fn run_chat_python(code: &str) -> Result<Run, String> {
     use std::io::Read;
     use std::process::Stdio;
@@ -203,19 +246,29 @@ pub fn run_chat_python(code: &str) -> Result<Run, String> {
     })
 }
 
+#[cfg(not(target_os = "linux"))]
+pub fn run_chat_python(_code: &str) -> Result<Run, String> {
+    Err(LINUX_ONLY_MSG.into())
+}
+
 /// Tool definition with an import probe performed in the same sandbox, once
 /// per process. A failed probe is reported honestly, never guessed.
 pub fn chat_python_tool() -> serde_json::Value {
-    static LIBRARIES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let libraries = LIBRARIES.get_or_init(|| {
-        let probe = "import importlib\nfor m in ('math','cmath','fractions','decimal','statistics','numpy','sympy','scipy','mpmath'):\n try:\n  importlib.import_module(m)\n except Exception:\n  continue\n print(m)";
-        match run_chat_python(probe) {
-            Ok(run) if run.passed => format!("Available math libraries (import checked): {}.", run.output.lines().collect::<Vec<_>>().join(", ")),
-            _ => "Math library availability could not be verified in the sandbox.".into(),
-        }
-    });
+    let description = if python_available() {
+        static LIBRARIES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let libraries = LIBRARIES.get_or_init(|| {
+            let probe = "import importlib\nfor m in ('math','cmath','fractions','decimal','statistics','numpy','sympy','scipy','mpmath'):\n try:\n  importlib.import_module(m)\n except Exception:\n  continue\n print(m)";
+            match run_chat_python(probe) {
+                Ok(run) if run.passed => format!("Available math libraries (import checked): {}.", run.output.lines().collect::<Vec<_>>().join(", ")),
+                _ => "Math library availability could not be verified in the sandbox.".into(),
+            }
+        });
+        format!("Run Python for calculations and checks. Each call is a fresh process; no saved state, network, home or project files. 12 second deadline, 1 GB address space, bounded output. {libraries} Print the result.")
+    } else {
+        "Unavailable on this OS (Linux only; requires bubblewrap and seccomp).".into()
+    };
     serde_json::json!({"type":"function","function":{"name":"run_python",
-        "description":format!("Run Python for calculations and checks. Each call is a fresh process; no saved state, network, home or project files. 12 second deadline, 1 GB address space, bounded output. {libraries} Print the result."),
+        "description":description,
         "parameters":{"type":"object","properties":{"code":{"type":"string","description":"Complete Python code to execute."}},"required":["code"],"additionalProperties":false}}})
 }
 
@@ -227,6 +280,7 @@ struct Failed {
 }
 
 /// Run the checks one statement at a time. `None`: they never got through.
+#[cfg(target_os = "linux")]
 fn failing_checks(solution: &str, checks: &str) -> Result<Option<Vec<Failed>>, String> {
     let done = marker();
     let runner = format!(
@@ -246,6 +300,11 @@ fn failing_checks(solution: &str, checks: &str) -> Result<Option<Vec<Failed>>, S
         });
         Ok(Some(failed.collect()))
     })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn failing_checks(_solution: &str, _checks: &str) -> Result<Option<Vec<Failed>>, String> {
+    Err(LINUX_ONLY_MSG.into())
 }
 
 fn lines_of(text: &str, first: usize, last: usize) -> String {
@@ -405,6 +464,17 @@ pub fn describe(outcome: &Outcome) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn refuses_python_without_linux_sandbox() {
+        assert!(!python_available());
+        assert!(run_python("print(1)", None).unwrap_err().contains("Linux only"));
+        assert!(run_chat_python("print(1)").unwrap_err().contains("Linux only"));
+        let tool = chat_python_tool();
+        assert!(tool["function"]["description"].as_str().unwrap().contains("Linux only"));
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn chat_reports_import_checked_math_libraries() {
         let tool = chat_python_tool();
@@ -413,6 +483,7 @@ mod tests {
         assert!(description.contains("Available math libraries (import checked):") && description.contains("fractions"), "{description}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn chat_computes_fresh_and_returns_traceback() {
         let good = run_chat_python("import math, fractions; print(math.isqrt(144), fractions.Fraction(1, 3))").unwrap();
@@ -424,12 +495,14 @@ mod tests {
         assert!(!bad.passed && bad.output.contains("Traceback") && bad.output.contains("ValueError: bad calculation"), "{bad:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn chat_no_home_or_network() {
         let result = run_chat_python("import os, socket\nassert not os.path.exists('/home') and 'HOME' not in os.environ\ntry:\n socket.create_connection(('1.1.1.1', 53), 2)\nexcept OSError:\n pass\nelse:\n raise RuntimeError('network open')").unwrap();
         assert!(result.passed, "{result:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn chat_time_and_output_limits() {
         let loud = run_chat_python("print('x' * 2000000)").unwrap();
@@ -439,6 +512,7 @@ mod tests {
         assert!(!slow.passed && slow.output.contains("limit") && started.elapsed().as_secs() < 16, "{slow:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn chat_blocks_process_bomb_and_caps_memory() {
         let result = run_chat_python("import os, errno\ntry:\n while True: os.fork()\nexcept OSError as e:\n assert e.errno == errno.EPERM\n print('fork blocked')").unwrap();
@@ -447,6 +521,7 @@ mod tests {
         assert!(memory.passed && memory.output.contains("memory blocked"), "{memory:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_program_passes_or_fails_by_really_running() {
         assert!(run_python("print(1)", None).unwrap().passed);
@@ -456,6 +531,7 @@ mod tests {
         assert!(checked.passed, "{checked:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_sandbox_has_no_network_no_home_and_a_time_limit() {
         let probe = "import os, socket\nassert not os.path.exists('/home')\nassert 'HOME' not in os.environ\ntry:\n    socket.create_connection(('1.1.1.1', 53), 2)\n    raise SystemExit('network is open')\nexcept OSError:\n    pass\n";
@@ -474,16 +550,19 @@ mod tests {
         assert_eq!(extract_python("no code here"), None);
     }
 
+    #[cfg(target_os = "linux")]
     fn block(code: &str) -> String {
         format!("```python\n{code}\n```")
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn leaving_early_is_not_passing() {
         assert!(!run_python("import sys\nsys.exit(0)\n", Some("assert False")).unwrap().passed);
         assert!(!run_python("import sys\nif __name__ == '__main__':\n    sys.exit(0)\n", None).unwrap().passed);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_wrong_independent_check_is_judged_and_dropped() {
         let mut replies = vec![
@@ -496,6 +575,7 @@ mod tests {
         assert!(out.verified && out.tries == 1, "{out:?}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_right_independent_check_is_fed_back() {
         let mut replies = vec![
@@ -515,6 +595,7 @@ mod tests {
         assert!(seen[3].contains("independent check") && seen[3].contains("assert double(3) == 6"), "{}", seen[3]);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn what_never_passes_is_not_called_verified() {
         let mut calls = 0;
@@ -527,7 +608,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod host_secrets {
     use super::*;
 

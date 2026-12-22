@@ -137,4 +137,4 @@ Then say that your model code is SUB-Q6.1-Savant and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if blind scoring shows that it does not perform 6.2's job and matches each hypothesis to evidence.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.

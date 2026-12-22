@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { browserClose, browserHide, browserNav, browserShow, openUrl, viewPath, type ViewResult } from "../lib/backend";
+  import { childPath, parentPath } from "../lib/paths";
   import { tools } from "../lib/tools.svelte";
   import { consoleState } from "../lib/store.svelte";
 
@@ -50,11 +51,10 @@
   const entries = $derived(view?.kind === "dir" ? view.text.split("\n").filter(Boolean) : []);
   const lines = $derived(view?.kind === "file" ? view.text.split("\n") : []);
   function child(name: string) {
-    return `${view?.path.replace(/\/$/, "")}/${name.replace(/\/$/, "")}`;
+    return childPath(view?.path ?? "", name);
   }
   function parent() {
-    const p = (view?.path ?? pathText).replace(/\/$/, "");
-    void open(p.slice(0, p.lastIndexOf("/")) || "/");
+    void open(parentPath(view?.path ?? pathText));
   }
   // A file is shown inside its folder; "Up" goes to that folder.
 

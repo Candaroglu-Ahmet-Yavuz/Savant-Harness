@@ -17,7 +17,7 @@ source of truth, so the CLI can never drift from the console.
 ## Build
 
 ```sh
-cd ~/Desktop/Savant-Harness/cli
+cd cli
 CARGO_BUILD_JOBS=2 nice -n 10 cargo build --release --offline
 ```
 

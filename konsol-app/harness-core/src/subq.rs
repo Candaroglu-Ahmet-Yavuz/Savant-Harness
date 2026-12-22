@@ -9,7 +9,6 @@
 //! process arguments. SUBQ_FORCE_MOCK=1 disables key lookup (offline/mock mode).
 
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 pub const ENDPOINT: &str = "https://api.subq.ai/v1/chat/completions";
@@ -32,8 +31,8 @@ pub struct ApiReply {
     pub usage: Usage,
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+fn key_file() -> Option<std::path::PathBuf> {
+    crate::paths::config_dir().map(|d| d.join("api-key"))
 }
 
 fn clean_value(raw: &str) -> String {
@@ -63,10 +62,10 @@ pub fn key_source() -> Option<&'static str> {
             return Some("env SUBQ_SAVANT_API_KEY");
         }
     }
-    if let Some(h) = home() {
-        if let Ok(c) = std::fs::read_to_string(h.join(".config/savant-harness/api-key")) {
+    if let Some(path) = key_file() {
+        if let Ok(c) = std::fs::read_to_string(path) {
             if !clean_value(&c).is_empty() {
-                return Some("~/.config/savant-harness/api-key");
+                return Some(crate::paths::api_key_label());
             }
         }
     }
@@ -81,8 +80,8 @@ pub fn load_api_key() -> Option<String> {
             return Some(v);
         }
     }
-    let h = home()?;
-    if let Ok(c) = std::fs::read_to_string(h.join(".config/savant-harness/api-key")) {
+    let path = key_file()?;
+    if let Ok(c) = std::fs::read_to_string(path) {
         let v = clean_value(&c);
         if !v.is_empty() {
             return Some(v);
@@ -415,27 +414,27 @@ pub fn chat(profile: &str, effort: &str, text: &str) -> Result<ApiReply, String>
         curl_config_escape(&body)
     );
     drop(key);
-    let mut child = Command::new("curl")
-        .args(["-sS", "--max-time", "120", "-K", "-"])
+    let mut cmd = Command::new(crate::paths::system_curl());
+    crate::paths::scrub_secret_env(&mut cmd);
+    let mut child = cmd
+        .args(["-q", "-sS", "--max-time", "120", "-K", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("cannot start curl: {e}"))?;
+        .map_err(|_| "cannot start curl".to_string())?;
     {
         let mut stdin = child.stdin.take().ok_or("cannot open curl stdin")?;
         stdin
             .write_all(config.as_bytes())
-            .map_err(|e| format!("cannot write curl config: {e}"))?;
+            .map_err(|_| "cannot write curl config".to_string())?;
     }
-    let out = child.wait_with_output().map_err(|e| format!("curl failed: {e}"))?;
+    let out = child.wait_with_output().map_err(|_| "curl failed".to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(format!(
-            "SubQ API request failed (curl exit {}): {}",
-            out.status.code().unwrap_or(-1),
-            err
+            "SubQ API request failed (curl exit {}).",
+            out.status.code().unwrap_or(-1)
         ));
     }
     let (resp_body, code) = match stdout.rfind('\n') {

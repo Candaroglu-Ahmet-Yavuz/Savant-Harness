@@ -5,6 +5,7 @@ import {
   fetchAppInfo,
   fetchEngineStatus,
   fetchProfiles,
+  fetchPythonAvailable,
   sendChat, verifyTask,
   sendMockPrompt,
   snapDecide,
@@ -397,6 +398,8 @@ export const consoleState = $state({
   workFolder: null as string | null,
   /** Work: the model may run Python in the sandbox. Off until switched on. */
   workPython: false,
+  /** True only on Linux, where bubblewrap and seccomp isolate Python. */
+  pythonAvailable: true,
   // Work: answer through the run-and-check loop.
   workCheck: false,
   sidebarWidth: Number(localStorage.getItem("savant-harness-sbw")) || 220,
@@ -623,13 +626,19 @@ export function openThread(threadId: string): void {
 export async function initConsole(): Promise<void> {
   applyTheme(consoleState.theme);
   try {
-    const [info, chatList, workList, engine] = await Promise.all([
+    const [info, chatList, workList, engine, pyAvailable] = await Promise.all([
       fetchAppInfo(),
       fetchProfiles("chat"),
       fetchProfiles("work"),
       fetchEngineStatus().catch(() => ({ connected: false, masked: null }) as EngineStatus),
+      fetchPythonAvailable().catch(() => false),
     ]);
     consoleState.appInfo = info;
+    consoleState.pythonAvailable = pyAvailable;
+    if (!pyAvailable) {
+      consoleState.workPython = false;
+      consoleState.workCheck = false;
+    }
     applyEngineStatus(engine);
     consoleState.profiles.chat = chatList;
     consoleState.profiles.work = workList;
@@ -687,7 +696,7 @@ function systemPromptFor(area: Area, modelId: string, folder: string | null): st
   } catch {
     base = `You are ${modelId}, a Savant-Harness ${area} profile on subq-savant-1.4.`;
   }
-  const python = area === "work" && consoleState.workPython;
+  const python = area === "work" && consoleState.pythonAvailable && consoleState.workPython;
   return `${base}\n\n${WORK_DISCIPLINE}\n${TEAM_ENVIRONMENT}\n\n${desktopRuntime(area, folder, python)}`;
 }
 
@@ -900,7 +909,7 @@ async function deliver(input: {
     let folder = currentFolder(thread);
     const reads: string[] = [];
     const runs: string[] = [];
-    const python = area === "work" && consoleState.workPython;
+    const python = area === "work" && consoleState.pythonAvailable && consoleState.workPython;
     const ask = async (system: string, messages: { role: string; content: string }[], onDelta?: (piece: string) => void) => {
       // Python needs the tool loop, which only the streaming call has.
       const reply = await sendChat(area, modelId, effort, system, messages, 0, onDelta ?? (python ? () => {} : undefined), folder, python);
@@ -915,7 +924,7 @@ async function deliver(input: {
       const projectNotes = notesForModel(thread.projectId, modelId, thread.noteIds);
       const base = projectNotes ? `${systemPromptFor(area, modelId, folder)}\n\n${projectNotes}` : systemPromptFor(area, modelId, folder);
       const system = snap ? `${base}\n\n${snapGuide(snap)}` : base;
-      const check = area === "work" && consoleState.workCheck;
+      const check = area === "work" && consoleState.pythonAvailable && consoleState.workCheck;
       let live = check
         ? await verifyTask(modelId, effort, system, liveMessages[liveMessages.length - 1].content)
         : await ask(system, liveMessages, show(""));

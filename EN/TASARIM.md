@@ -4,8 +4,6 @@
 
 Author: Savant-Harness · December 18, 2026 · Implementation follows this specification. Nothing outside this document is added; if a gap or contradiction is spotted, ask the project owner before writing code.
 
-**Sources:** The user's planning documents: `SAVANT-HARNESS-MASTER.md` (master specification), `SAVANT-HARNESS.md`, `SUB-Q-MIMARI.md`, `SUB-Q-YETKINLIKLER.md`, `SUB-Q-DUSUNME-YETILERI.md`, `SUB-Q-6.4-SAVANT-ORKESTRATOR.md`. Also `ORTAK-BAGLAM.md`, `EKIP/NEON/ARAYUZ-TASARIMI.md` (color and layout), and team/Savant notes (`KAPTAN/OKUMA-NOTLARI.md`).
-
 **No other application or CLI is used as a template or copied.** This application derives solely from Savant-Harness's own plan.
 
 ---
@@ -139,7 +137,7 @@ In M1 all slots remain empty. No fake work is fabricated; the Savants' rule that
 ## 9. Technical Architecture
 
 - **Stack:** Tauri v2 (Rust) + Svelte 5 (runes) + TypeScript + Vite.
-- **Project root:** `~/Desktop/Savant-Harness/konsol-app/`.
+- **Project root:** `konsol-app/`.
 - **Rust side:**
   - `src-tauri/`: window and Tauri commands.
   - **`harness-core`:** Separate library crate containing empty stub modules for the six layers: `router`, `orchestrator`, `state`, `executor`, `verify`, `optimize`. Modules hold only types and "unimplemented" states.
@@ -175,4 +173,4 @@ In M1 all slots remain empty. No fake work is fabricated; the Savants' rule that
 - Live SubQ connection, API key management, Snap integration.
 - Router decisions, persona chains, approval and execution, verification, persistent memory.
 - Persona, agent, or teacher content.
-- These follow in M2+ after the user approves the proposal list (`KAPTAN/ONERI-LISTESI.md`).
+- These follow in M2+ after the user approves the proposal list.

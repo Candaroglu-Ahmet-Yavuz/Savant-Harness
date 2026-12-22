@@ -188,4 +188,4 @@ Then say that your model code is SUB-Q6.2-Zenith and that you run on the SubQ Sa
 - **Acceptance gate:** counts as "improved" if an audit shows every judgment is linked to an evidence line and Snap numbers remain unchanged.
 
 ---
-Source: `SAVANT-HARNESS-MASTER.md` §2–§5 (via `SAVANT-12-AGENTS.md`).
+Source: `AI agents/SAVANT-12-AGENTS.md`.
